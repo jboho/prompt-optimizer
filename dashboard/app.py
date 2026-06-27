@@ -115,7 +115,7 @@ def render_frequency_tab() -> None:
         {"Pattern": k, "Count": v["count"], "% of Prompts": v["percentage"]}
         for k, v in sorted(st.session_state.freq_table.items(), key=lambda x: -x[1]["percentage"])
     ]
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
 
 
 def render_zones_tab() -> None:
@@ -129,7 +129,7 @@ def render_zones_tab() -> None:
         {"Zone": z, "Avg Engagement": score, "Note": "low — consider removing" if score < 0.20 else ""}
         for z, score in sorted(st.session_state.zone_stats.items(), key=lambda x: x[1])
     ]
-    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
 
 
 def render_confirmed_tab(decisions: dict) -> None:
