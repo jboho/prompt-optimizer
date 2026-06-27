@@ -10,9 +10,13 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 import pandas as pd
 import streamlit as st
 
-from dashboard._state import decision_key, init_state, load_decisions, save_decision
+from dashboard._state import (
+    decision_key, init_state, load_decisions, save_decision,
+    load_thread_ratings, save_thread_rating,
+)
 from optimizer.audit import audit_pairs
 from optimizer.loader import load_all_pairs, load_history_prompts
+from optimizer.threads import load_threads
 from optimizer.report import generate_report
 from optimizer.stats import compute_frequencies, extract_filler_patterns
 from optimizer.structure import analyze_structure
@@ -21,6 +25,8 @@ from optimizer.structure import analyze_structure
 def run_pipeline(transcripts_dir: Path, limit: int, skip_audit: bool, use_history: bool) -> None:
     pairs = load_all_pairs(transcripts_dir)[:limit]
     st.session_state.pairs = pairs
+    threads = load_threads(transcripts_dir)
+    st.session_state.threads = threads
     audit_findings = [] if skip_audit else audit_pairs(pairs)
     st.session_state.audit_findings = audit_findings
     filler_patterns = extract_filler_patterns(audit_findings)
@@ -156,20 +162,64 @@ def render_confirmed_tab(decisions: dict) -> None:
                 st.markdown(f"`{f['category']}` — {f['excerpt']}")
 
 
+def render_rate_threads_tab() -> None:
+    threads = st.session_state.threads
+    if not threads:
+        st.info("Run the pipeline first to load conversation threads.")
+        return
+
+    ratings = load_thread_ratings()
+    rated = sum(1 for t in threads if t.session_id in ratings)
+    st.progress(rated / len(threads), text=f"{rated} of {len(threads)} sessions rated")
+
+    for t in threads:
+        existing = ratings.get(t.session_id)
+        with st.container(border=True):
+            col1, col2 = st.columns([3, 1])
+            with col1:
+                correction_badge = " correction detected" if t.has_correction else ""
+                st.markdown(f"**{t.turn_count} turn(s)**{correction_badge}")
+                st.caption(t.opening_prompt[:200])
+            with col2:
+                if existing:
+                    color = "success" if existing["rating"] == "good" else "error"
+                    getattr(st, color)(existing["rating"].title())
+                    if existing.get("note"):
+                        st.caption(existing["note"])
+                    if st.button("Edit", key=f"edit_{t.session_id}"):
+                        del st.session_state[f"editing_{t.session_id}"]
+                        st.rerun()
+                else:
+                    note = st.text_input("Note (optional)", key=f"note_{t.session_id}", label_visibility="collapsed", placeholder="Note (optional)")
+                    c1, c2 = st.columns(2)
+                    if c1.button("Good", key=f"good_{t.session_id}", type="primary"):
+                        save_thread_rating(t.session_id, "good", note)
+                        st.rerun()
+                    if c2.button("Bad", key=f"bad_{t.session_id}"):
+                        save_thread_rating(t.session_id, "bad", note)
+                        st.rerun()
+
+
 def main() -> None:
     st.set_page_config(page_title="Prompt Optimizer", layout="wide")
     init_state()
     decisions = load_decisions()
     render_sidebar()
-    tab_s, tab_r, tab_f, tab_z, tab_c = st.tabs(["Summary", "Rewrite Examples", "Frequency", "Zones", "Confirmed"])
+    tab_s, tab_rt, tab_r, tab_f, tab_z, tab_i, tab_c = st.tabs([
+        "Summary", "Rate Threads", "Rewrite Examples", "Frequency", "Zones", "Insights", "Confirmed"
+    ])
     with tab_s:
         render_summary_tab()
+    with tab_rt:
+        render_rate_threads_tab()
     with tab_r:
         render_rewrite_tab(decisions)
     with tab_f:
         render_frequency_tab()
     with tab_z:
         render_zones_tab()
+    with tab_i:
+        st.info("Insights tab coming in the next task.")
     with tab_c:
         render_confirmed_tab(decisions)
 

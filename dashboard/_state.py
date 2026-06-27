@@ -35,6 +35,7 @@ def save_decision(finding: dict, decision: str, decisions_file: Path = DECISIONS
 def init_state() -> None:
     defaults = {
         "pairs": [],
+        "threads": [],
         "audit_findings": [],
         "freq_table": {},
         "zone_stats": {},
