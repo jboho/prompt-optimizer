@@ -15,6 +15,7 @@ from dashboard._state import (
     load_thread_ratings, save_thread_rating,
 )
 from optimizer.audit import audit_pairs
+from optimizer.insights import build_dataframe, correlation_summary
 from optimizer.loader import load_all_pairs, load_history_prompts
 from optimizer.threads import load_threads
 from optimizer.report import generate_report
@@ -202,6 +203,52 @@ def render_rate_threads_tab() -> None:
                         st.rerun()
 
 
+def render_insights_tab() -> None:
+    ratings = load_thread_ratings()
+    if not ratings:
+        st.info("Rate some threads in the Rate Threads tab to see insights.")
+        return
+
+    threads = st.session_state.threads
+    if not threads:
+        st.info("Run the pipeline first.")
+        return
+
+    df = build_dataframe(threads, ratings, {})
+    summary = correlation_summary(df)
+
+    st.metric("Sessions rated", summary["total_rated"])
+
+    avg = summary.get("avg_turns", {})
+    if avg:
+        cols = st.columns(len(avg))
+        for col, (label, data) in zip(cols, avg.items()):
+            lo, hi = data["ci"]
+            col.metric(
+                f"Avg turns — {label}",
+                f"{data['mean']:.1f}",
+                help=f"95% CI: [{lo:.2f}, {hi:.2f}] — n={data['n']}",
+            )
+
+    corr_rate = summary.get("correction_rate", 0)
+    lo, hi = summary.get("correction_rate_ci", (0.0, 0.0))
+    st.metric(
+        "Correction rate",
+        f"{corr_rate:.0%}",
+        help=f"95% CI: [{lo:.0%}, {hi:.0%}]",
+    )
+
+    modes = summary.get("failure_modes", {})
+    if modes:
+        st.subheader("Failure mode rates by rating")
+        import pandas as pd
+        rows = []
+        for rating, dims in modes.items():
+            for dim, rate in dims.items():
+                rows.append({"Rating": rating, "Dimension": dim.replace("_", " "), "Rate": rate})
+        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+
 def main() -> None:
     st.set_page_config(page_title="Prompt Optimizer", layout="wide")
     init_state()
@@ -221,7 +268,7 @@ def main() -> None:
     with tab_z:
         render_zones_tab()
     with tab_i:
-        st.info("Insights tab coming in the next task.")
+        render_insights_tab()
     with tab_c:
         render_confirmed_tab(decisions)
 
