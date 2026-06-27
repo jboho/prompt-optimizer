@@ -44,7 +44,7 @@ def _audit_pair(client: anthropic.Anthropic, pair: dict, model: str) -> list[dic
         return []
 
 
-def audit_pairs(pairs: list[dict], model: str = "claude-haiku-4-5-20251001") -> list[dict]:
+def audit_pairs(pairs: list[dict], model: str = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")) -> list[dict]:
     client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
     all_findings = []
     for pair in pairs:
