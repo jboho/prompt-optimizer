@@ -12,21 +12,22 @@ import streamlit as st
 
 from dashboard._state import decision_key, init_state, load_decisions, save_decision
 from optimizer.audit import audit_pairs
-from optimizer.loader import load_all_pairs
+from optimizer.loader import load_all_pairs, load_history_prompts
 from optimizer.report import generate_report
 from optimizer.stats import compute_frequencies, extract_filler_patterns
 from optimizer.structure import analyze_structure
 
 
-def run_pipeline(transcripts_dir: Path, limit: int, skip_audit: bool) -> None:
+def run_pipeline(transcripts_dir: Path, limit: int, skip_audit: bool, use_history: bool) -> None:
     pairs = load_all_pairs(transcripts_dir)[:limit]
     st.session_state.pairs = pairs
     audit_findings = [] if skip_audit else audit_pairs(pairs)
     st.session_state.audit_findings = audit_findings
     filler_patterns = extract_filler_patterns(audit_findings)
-    st.session_state.freq_table = compute_frequencies(
-        [p["prompt"] for p in pairs], filler_patterns
-    )
+    corpus = [p["prompt"] for p in pairs]
+    if use_history:
+        corpus += load_history_prompts(Path.home() / ".claude" / "history.jsonl")
+    st.session_state.freq_table = compute_frequencies(corpus, filler_patterns)
     st.session_state.zone_stats = analyze_structure(pairs)
     st.session_state.report_md = generate_report(
         audit_findings, st.session_state.freq_table, st.session_state.zone_stats
@@ -42,10 +43,11 @@ def render_sidebar() -> None:
         )
         limit = int(st.number_input("Max pairs", min_value=1, max_value=10000, value=100))
         skip_audit = st.checkbox("Skip LLM audit (no API calls)")
+        use_history = st.checkbox("Include history.jsonl in frequency corpus", value=True)
         if st.button("Run", disabled=st.session_state.running, type="primary"):
             st.session_state.running = True
             with st.spinner("Running pipeline..."):
-                run_pipeline(transcripts_dir, limit, skip_audit)
+                run_pipeline(transcripts_dir, limit, skip_audit, use_history)
             st.session_state.running = False
 
 

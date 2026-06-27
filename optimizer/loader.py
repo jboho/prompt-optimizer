@@ -80,3 +80,26 @@ def load_all_pairs(transcripts_dir: Path) -> list[dict]:
     for jsonl_file in transcripts_dir.rglob("*.jsonl"):
         pairs.extend(load_pairs_from_file(jsonl_file))
     return pairs
+
+
+def load_history_prompts(history_file: Path) -> list[str]:
+    if not history_file.exists():
+        return []
+    prompts = []
+    try:
+        lines = history_file.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    for line in lines:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            obj = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        text = obj.get("display", "").strip()
+        text = _IMAGE_RE.sub("", text).strip()
+        if text and len(text.split()) >= MIN_WORD_COUNT:
+            prompts.append(text)
+    return prompts
