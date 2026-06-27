@@ -45,3 +45,26 @@ def init_state() -> None:
     for key, value in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = value
+
+
+THREAD_RATINGS_FILE = Path("thread_ratings.json")
+
+
+def load_thread_ratings(ratings_file: Path = THREAD_RATINGS_FILE) -> dict:
+    if not ratings_file.exists():
+        return {}
+    try:
+        return json.loads(ratings_file.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def save_thread_rating(
+    session_id: str,
+    rating: str,
+    note: str,
+    ratings_file: Path = THREAD_RATINGS_FILE,
+) -> None:
+    ratings = load_thread_ratings(ratings_file)
+    ratings[session_id] = {"rating": rating, "note": note}
+    ratings_file.write_text(json.dumps(ratings, indent=2), encoding="utf-8")

@@ -65,3 +65,46 @@ def test_load_decisions_reads_saved_data(tmp_path):
     save_decision(FINDING, "valid", f)
     result = load_decisions(f)
     assert decision_key(FINDING) in result
+
+
+from dashboard._state import load_thread_ratings, save_thread_rating
+
+def test_load_thread_ratings_missing_file(tmp_path):
+    assert load_thread_ratings(tmp_path / "nope.json") == {}
+
+
+def test_load_thread_ratings_malformed_json(tmp_path):
+    f = tmp_path / "bad.json"
+    f.write_text("not json", encoding="utf-8")
+    assert load_thread_ratings(f) == {}
+
+
+def test_save_thread_rating_creates_file(tmp_path):
+    f = tmp_path / "ratings.json"
+    save_thread_rating("abc123", "good", "one shot", f)
+    assert f.exists()
+
+
+def test_save_thread_rating_correct_fields(tmp_path):
+    import json
+    f = tmp_path / "ratings.json"
+    save_thread_rating("abc123", "good", "one shot", f)
+    data = json.loads(f.read_text())
+    assert data["abc123"]["rating"] == "good"
+    assert data["abc123"]["note"] == "one shot"
+
+
+def test_save_thread_rating_overwrites(tmp_path):
+    import json
+    f = tmp_path / "ratings.json"
+    save_thread_rating("abc123", "good", "", f)
+    save_thread_rating("abc123", "bad", "changed mind", f)
+    data = json.loads(f.read_text())
+    assert data["abc123"]["rating"] == "bad"
+
+
+def test_load_thread_ratings_reads_saved(tmp_path):
+    f = tmp_path / "ratings.json"
+    save_thread_rating("abc123", "good", "note", f)
+    ratings = load_thread_ratings(f)
+    assert "abc123" in ratings
