@@ -130,12 +130,36 @@ def render_zones_tab() -> None:
     st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
 
 
+def render_confirmed_tab(decisions: dict) -> None:
+    valid = [v for v in decisions.values() if v["decision"] == "valid"]
+    disagree = [v for v in decisions.values() if v["decision"] == "disagree"]
+    if not decisions:
+        st.info("No eval decisions yet. Review findings in the Rewrite Examples tab.")
+        return
+    col1, col2 = st.columns(2)
+    col1.metric("Confirmed patterns", len(valid))
+    col2.metric("Disagreed", len(disagree))
+    if valid:
+        st.subheader("Confirmed — patterns to stop using")
+        by_cat: dict[str, list] = {}
+        for f in valid:
+            by_cat.setdefault(f["category"], []).append(f)
+        for cat, findings in sorted(by_cat.items()):
+            with st.expander(f"{cat.replace('_', ' ').title()} ({len(findings)})", expanded=True):
+                for f in findings:
+                    st.code(f["excerpt"], language=None)
+    if disagree:
+        with st.expander(f"Disagreed ({len(disagree)})", expanded=False):
+            for f in disagree:
+                st.markdown(f"`{f['category']}` — {f['excerpt']}")
+
+
 def main() -> None:
     st.set_page_config(page_title="Prompt Optimizer", layout="wide")
     init_state()
     decisions = load_decisions()
     render_sidebar()
-    tab_s, tab_r, tab_f, tab_z = st.tabs(["Summary", "Rewrite Examples", "Frequency", "Zones"])
+    tab_s, tab_r, tab_f, tab_z, tab_c = st.tabs(["Summary", "Rewrite Examples", "Frequency", "Zones", "Confirmed"])
     with tab_s:
         render_summary_tab()
     with tab_r:
@@ -144,6 +168,8 @@ def main() -> None:
         render_frequency_tab()
     with tab_z:
         render_zones_tab()
+    with tab_c:
+        render_confirmed_tab(decisions)
 
 
 if __name__ == "__main__":
