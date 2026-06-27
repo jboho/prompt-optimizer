@@ -34,7 +34,10 @@ def _audit_pair(client: anthropic.Anthropic, pair: dict, model: str) -> list[dic
             max_tokens=1024,
             messages=[{"role": "user", "content": user_content}],
         )
-        result = json.loads(msg.content[0].text)
+        raw = msg.content[0].text.strip()
+        if raw.startswith("```"):
+            raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
+        result = json.loads(raw)
         return [
             {**f, "source_prompt": prompt_text}
             for f in result.get("findings", [])
