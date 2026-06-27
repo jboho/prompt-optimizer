@@ -1,0 +1,144 @@
+from collections import Counter
+from pathlib import Path
+
+import pandas as pd
+import streamlit as st
+
+from dashboard._state import decision_key, init_state, load_decisions, save_decision
+from optimizer.audit import audit_pairs
+from optimizer.loader import load_all_pairs
+from optimizer.report import generate_report
+from optimizer.stats import compute_frequencies, extract_filler_patterns
+from optimizer.structure import analyze_structure
+
+
+def run_pipeline(transcripts_dir: Path, limit: int, skip_audit: bool) -> None:
+    pairs = load_all_pairs(transcripts_dir)[:limit]
+    st.session_state.pairs = pairs
+    audit_findings = [] if skip_audit else audit_pairs(pairs)
+    st.session_state.audit_findings = audit_findings
+    filler_patterns = extract_filler_patterns(audit_findings)
+    st.session_state.freq_table = compute_frequencies(
+        [p["prompt"] for p in pairs], filler_patterns
+    )
+    st.session_state.zone_stats = analyze_structure(pairs)
+    st.session_state.report_md = generate_report(
+        audit_findings, st.session_state.freq_table, st.session_state.zone_stats
+    )
+    st.session_state.ran = True
+
+
+def render_sidebar() -> None:
+    with st.sidebar:
+        st.title("Prompt Optimizer")
+        transcripts_dir = Path(
+            st.text_input("Transcripts directory", str(Path.home() / ".claude" / "projects"))
+        )
+        limit = int(st.number_input("Max pairs", min_value=1, max_value=10000, value=100))
+        skip_audit = st.checkbox("Skip LLM audit (no API calls)")
+        if st.button("Run", disabled=st.session_state.running, type="primary"):
+            st.session_state.running = True
+            with st.spinner("Running pipeline..."):
+                run_pipeline(transcripts_dir, limit, skip_audit)
+            st.session_state.running = False
+
+
+def render_summary_tab() -> None:
+    if not st.session_state.ran:
+        st.info("Configure options in the sidebar and click Run.")
+        return
+    st.metric("Pairs loaded", len(st.session_state.pairs))
+    cats = Counter(f["category"] for f in st.session_state.audit_findings)
+    for col, label in zip(
+        st.columns(4),
+        ["filler_phrase", "redundant_context", "over_specified", "ignored_instruction"],
+    ):
+        col.metric(label.replace("_", " ").title(), cats.get(label, 0))
+    if st.session_state.report_md:
+        with st.expander("Full report (Markdown)"):
+            st.markdown(st.session_state.report_md)
+
+
+def _render_finding_card(f: dict, decisions: dict) -> None:
+    key = decision_key(f)
+    with st.container(border=True):
+        col1, col2 = st.columns([3, 1])
+        with col1:
+            st.markdown(f"`{f['category']}` · **{f['confidence']}**")
+            st.code(f["excerpt"], language=None)
+            st.caption(f["suggestion"])
+        with col2:
+            if key in decisions:
+                if decisions[key]["decision"] == "valid":
+                    st.success("Valid")
+                else:
+                    st.error("Disagree")
+            else:
+                if st.button("Valid", key=f"v_{key}"):
+                    save_decision(f, "valid")
+                    st.rerun()
+                if st.button("Disagree", key=f"d_{key}"):
+                    save_decision(f, "disagree")
+                    st.rerun()
+
+
+def render_rewrite_tab(decisions: dict) -> None:
+    if not st.session_state.ran:
+        st.info("Run the pipeline first.")
+        return
+    visible = [f for f in st.session_state.audit_findings if f.get("confidence") in ("high", "medium")]
+    if not visible:
+        st.info("No high- or medium-confidence findings.")
+        return
+    reviewed = sum(1 for f in visible if decision_key(f) in decisions)
+    st.progress(reviewed / len(visible), text=f"{reviewed} of {len(visible)} reviewed")
+    for f in visible:
+        _render_finding_card(f, decisions)
+
+
+def render_frequency_tab() -> None:
+    if not st.session_state.ran:
+        st.info("Run the pipeline first.")
+        return
+    if not st.session_state.freq_table:
+        st.info("No filler patterns found.")
+        return
+    rows = [
+        {"Pattern": k, "Count": v["count"], "% of Prompts": v["percentage"]}
+        for k, v in sorted(st.session_state.freq_table.items(), key=lambda x: -x[1]["percentage"])
+    ]
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+
+def render_zones_tab() -> None:
+    if not st.session_state.ran:
+        st.info("Run the pipeline first.")
+        return
+    if not st.session_state.zone_stats:
+        st.info("No zone data.")
+        return
+    rows = [
+        {"Zone": z, "Avg Engagement": score, "Note": "low — consider removing" if score < 0.20 else ""}
+        for z, score in sorted(st.session_state.zone_stats.items(), key=lambda x: x[1])
+    ]
+    st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
+
+
+def main() -> None:
+    st.set_page_config(page_title="Prompt Optimizer", layout="wide")
+    init_state()
+    decisions = load_decisions()
+    render_sidebar()
+    tab_s, tab_r, tab_f, tab_z = st.tabs(["Summary", "Rewrite Examples", "Frequency", "Zones"])
+    with tab_s:
+        render_summary_tab()
+    with tab_r:
+        render_rewrite_tab(decisions)
+    with tab_f:
+        render_frequency_tab()
+    with tab_z:
+        render_zones_tab()
+
+
+if __name__ == "__main__":
+    main()
