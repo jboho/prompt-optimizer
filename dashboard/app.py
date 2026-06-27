@@ -181,22 +181,24 @@ def render_rate_threads_tab() -> None:
                 st.markdown(f"**{t.turn_count} turn(s)**{correction_badge}")
                 st.caption(t.opening_prompt[:200])
             with col2:
-                if existing:
+                if existing and not st.session_state.get(f"editing_{t.session_id}"):
                     color = "success" if existing["rating"] == "good" else "error"
                     getattr(st, color)(existing["rating"].title())
                     if existing.get("note"):
                         st.caption(existing["note"])
                     if st.button("Edit", key=f"edit_{t.session_id}"):
-                        del st.session_state[f"editing_{t.session_id}"]
+                        st.session_state[f"editing_{t.session_id}"] = True
                         st.rerun()
                 else:
                     note = st.text_input("Note (optional)", key=f"note_{t.session_id}", label_visibility="collapsed", placeholder="Note (optional)")
                     c1, c2 = st.columns(2)
                     if c1.button("Good", key=f"good_{t.session_id}", type="primary"):
                         save_thread_rating(t.session_id, "good", note)
+                        st.session_state.pop(f"editing_{t.session_id}", None)
                         st.rerun()
                     if c2.button("Bad", key=f"bad_{t.session_id}"):
                         save_thread_rating(t.session_id, "bad", note)
+                        st.session_state.pop(f"editing_{t.session_id}", None)
                         st.rerun()
 
 
