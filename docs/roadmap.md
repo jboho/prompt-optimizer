@@ -36,15 +36,20 @@ The constraint density signal cross-referenced against `ignored_instruction` fin
 
 ---
 
-## Phase 2 — Template Prompt Support
+## Phase 2 — Template Prompt Support — Done
 
 **Goal:** extend the tool to analyze structured prompts — system prompts, RAG pipeline instructions, agent task descriptions.
 
-The existing Zones tab (constraints / examples / context / instruction) is already the correct implementation for this use case. It needs a different input rather than code changes.
+Shipped in `optimizer/templates.py` plus a **Templates** tab in the dashboard:
 
-- New loader accepting a directory of `.txt` or `.md` prompt files
-- UI source type selector: Claude Code transcripts vs. template files
-- When template mode is selected, Zones tab is the primary analysis surface; Claude Code anatomy classifier is hidden
+- `discover_templates(dir)` finds `.md` / `.txt` files under a directory (recursively), skipping obvious non-prompts (LICENSE, CHANGELOG, NOTICE).
+- `classify_kind(path)` groups files by Claude config convention: CLAUDE.md / skills / agents / other.
+- `analyze_templates(paths, model, skip_audit)` returns a `TemplateResult` per file with zone composition and audit findings.
+- Zone analysis for a standalone file uses `structure.zone_composition()` — the share of the file's words in each zone (constraints / instruction / context / examples) — because there is no paired response to measure engagement against.
+- The LLM audit uses a template-specific rubric (redundancy / contradiction *within a file*, over-specification, filler) rather than the transcript rubric that compares a prompt to its response.
+- Sidebar has a **Template files** section (directory input + skip-audit + "Analyze templates"); results render in the **Templates** tab grouped by kind.
+
+Not done: CLI parity (`--templates-dir`) — the dashboard is the analysis surface for now.
 
 ---
 

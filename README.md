@@ -4,7 +4,9 @@ Mines Claude Code transcript history to find redundant patterns in prompts — f
 
 ## Status
 
-**v2 complete, parked.** Pivoted from pair-level redundancy analysis to thread-level "what works" analysis: sessions are grouped into conversation threads, corrections are auto-detected, and threads can be rated Good/Bad with a note in the **Rate Threads** tab. The **Insights** tab surfaces avg turns by rating, correction rate, and failure-mode rates, each with a 95% confidence interval. See [`docs/plans/2026-06-27-prompt-optimizer-v2.md`](docs/plans/2026-06-27-prompt-optimizer-v2.md) for the implementation plan and [`docs/roadmap.md`](docs/roadmap.md) for what's next (Plan 2: template prompt support, not started).
+**v2 complete; template support added.** The v2 pivot moved from pair-level redundancy analysis to thread-level "what works" analysis: sessions are grouped into conversation threads, corrections are auto-detected, and threads can be rated Good/Bad with a note in the **Rate Threads** tab. The **Insights** tab surfaces avg turns by rating, correction rate, and failure-mode rates, each with a 95% confidence interval.
+
+Roadmap Phase 2 (template prompt support) is now in: the **Templates** tab analyzes structured prompt files — CLAUDE.md, skills, agents, or any `.md`/`.txt` system prompt — instead of transcripts. Point it at a directory in the sidebar's **Template files** section; each file gets a zone-composition breakdown (how much of the file is constraints vs. instruction vs. context vs. examples) and an in-file audit (redundancy, contradiction, over-specification, filler). See [`docs/plans/2026-06-27-prompt-optimizer-v2.md`](docs/plans/2026-06-27-prompt-optimizer-v2.md) and [`docs/roadmap.md`](docs/roadmap.md) for details and what remains (Phase 3: feedback loop).
 
 ## How it works
 

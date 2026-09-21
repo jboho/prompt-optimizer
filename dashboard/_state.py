@@ -20,7 +20,9 @@ def load_decisions(decisions_file: Path = DECISIONS_FILE) -> dict:
         return {}
 
 
-def save_decision(finding: dict, decision: str, decisions_file: Path = DECISIONS_FILE) -> None:
+def save_decision(
+    finding: dict, decision: str, decisions_file: Path = DECISIONS_FILE
+) -> None:
     decisions = load_decisions(decisions_file)
     key = decision_key(finding)
     decisions[key] = {
@@ -42,6 +44,8 @@ def init_state() -> None:
         "report_md": "",
         "running": False,
         "ran": False,
+        "template_results": [],
+        "templates_ran": False,
     }
     for key, value in defaults.items():
         if key not in st.session_state:

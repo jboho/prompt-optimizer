@@ -1,4 +1,9 @@
-from optimizer.structure import classify_zones, compute_engagement, analyze_structure
+from optimizer.structure import (
+    classify_zones,
+    compute_engagement,
+    analyze_structure,
+    zone_composition,
+)
 
 PROMPT_WITH_CONTEXT = "I have a Python project. Currently we use SQLAlchemy for the database. Please implement a new endpoint that creates a user record. Make sure it validates the email field. Don't break existing tests."
 RESPONSE = "Here is the endpoint implementation with email validation."
@@ -22,12 +27,16 @@ def test_classify_zones_zone_keys_are_valid():
 
 
 def test_compute_engagement_high_for_matching_text():
-    score = compute_engagement("email validation endpoint", "endpoint implementation with email validation")
+    score = compute_engagement(
+        "email validation endpoint", "endpoint implementation with email validation"
+    )
     assert score > 0.5
 
 
 def test_compute_engagement_low_for_irrelevant_text():
-    score = compute_engagement("currently using legacy mysql database setup", "Here is the endpoint code")
+    score = compute_engagement(
+        "currently using legacy mysql database setup", "Here is the endpoint code"
+    )
     assert score < 0.3
 
 
@@ -51,3 +60,21 @@ def test_analyze_structure_returns_zone_scores():
 def test_analyze_structure_handles_empty_pairs():
     scores = analyze_structure([])
     assert scores == {}
+
+
+def test_zone_composition_shares_sum_to_one():
+    comp = zone_composition(PROMPT_WITH_CONTEXT)
+    assert comp
+    assert abs(sum(comp.values()) - 1.0) < 0.01
+    for share in comp.values():
+        assert 0.0 <= share <= 1.0
+
+
+def test_zone_composition_keys_are_valid_zones():
+    comp = zone_composition(PROMPT_WITH_CONTEXT)
+    valid_keys = {"context", "instruction", "constraints", "examples"}
+    assert set(comp.keys()).issubset(valid_keys)
+
+
+def test_zone_composition_empty_prompt_returns_empty():
+    assert zone_composition("") == {}

@@ -5,14 +5,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 from dotenv import load_dotenv
+
 load_dotenv(Path(__file__).parent.parent / ".env")
 
 import pandas as pd
 import streamlit as st
 
 from dashboard._state import (
-    decision_key, init_state, load_decisions, save_decision,
-    load_thread_ratings, save_thread_rating,
+    decision_key,
+    init_state,
+    load_decisions,
+    save_decision,
+    load_thread_ratings,
+    save_thread_rating,
 )
 from optimizer.audit import audit_pairs
 from optimizer.insights import build_dataframe, correlation_summary
@@ -21,9 +26,12 @@ from optimizer.threads import load_threads
 from optimizer.report import generate_report
 from optimizer.stats import compute_frequencies, extract_filler_patterns
 from optimizer.structure import analyze_structure
+from optimizer.templates import analyze_templates, discover_templates
 
 
-def run_pipeline(transcripts_dir: Path, limit: int, skip_audit: bool, use_history: bool) -> None:
+def run_pipeline(
+    transcripts_dir: Path, limit: int, skip_audit: bool, use_history: bool
+) -> None:
     pairs = load_all_pairs(transcripts_dir)[:limit]
     st.session_state.pairs = pairs
     threads = load_threads(transcripts_dir)
@@ -42,19 +50,48 @@ def run_pipeline(transcripts_dir: Path, limit: int, skip_audit: bool, use_histor
     st.session_state.ran = True
 
 
+def run_template_analysis(templates_dir: Path, skip_audit: bool) -> None:
+    paths = discover_templates(templates_dir)
+    st.session_state.template_results = analyze_templates(paths, skip_audit=skip_audit)
+    st.session_state.templates_ran = True
+
+
 def render_sidebar() -> None:
     with st.sidebar:
         st.title("Prompt Optimizer")
         transcripts_dir = Path(
-            st.text_input("Transcripts directory", str(Path.home() / ".claude" / "projects"))
+            st.text_input(
+                "Transcripts directory", str(Path.home() / ".claude" / "projects")
+            )
         )
-        limit = int(st.number_input("Max pairs", min_value=1, max_value=10000, value=100))
+        limit = int(
+            st.number_input("Max pairs", min_value=1, max_value=10000, value=100)
+        )
         skip_audit = st.checkbox("Skip LLM audit (no API calls)")
-        use_history = st.checkbox("Include history.jsonl in frequency corpus", value=True)
+        use_history = st.checkbox(
+            "Include history.jsonl in frequency corpus", value=True
+        )
         if st.button("Run", disabled=st.session_state.running, type="primary"):
             st.session_state.running = True
             with st.spinner("Running pipeline..."):
                 run_pipeline(transcripts_dir, limit, skip_audit, use_history)
+            st.session_state.running = False
+
+        st.divider()
+        st.subheader("Template files")
+        st.caption(
+            "Analyze structured prompts (CLAUDE.md, skills, agents, system prompts) instead of transcripts."
+        )
+        templates_dir = Path(
+            st.text_input("Templates directory", str(Path.home() / ".claude"))
+        )
+        skip_template_audit = st.checkbox(
+            "Skip LLM audit (templates)", key="skip_template_audit"
+        )
+        if st.button("Analyze templates", disabled=st.session_state.running):
+            st.session_state.running = True
+            with st.spinner("Analyzing template files..."):
+                run_template_analysis(templates_dir, skip_template_audit)
             st.session_state.running = False
 
 
@@ -101,7 +138,11 @@ def render_rewrite_tab(decisions: dict) -> None:
     if not st.session_state.ran:
         st.info("Run the pipeline first.")
         return
-    visible = [f for f in st.session_state.audit_findings if f.get("confidence") in ("high", "medium")]
+    visible = [
+        f
+        for f in st.session_state.audit_findings
+        if f.get("confidence") in ("high", "medium")
+    ]
     if not visible:
         st.info("No high- or medium-confidence findings.")
         return
@@ -120,9 +161,11 @@ def render_frequency_tab() -> None:
         return
     rows = [
         {"Pattern": k, "Count": v["count"], "% of Prompts": v["percentage"]}
-        for k, v in sorted(st.session_state.freq_table.items(), key=lambda x: -x[1]["percentage"])
+        for k, v in sorted(
+            st.session_state.freq_table.items(), key=lambda x: -x[1]["percentage"]
+        )
     ]
-    st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 def render_zones_tab() -> None:
@@ -133,10 +176,14 @@ def render_zones_tab() -> None:
         st.info("No zone data.")
         return
     rows = [
-        {"Zone": z, "Avg Engagement": score, "Note": "low — consider removing" if score < 0.20 else ""}
+        {
+            "Zone": z,
+            "Avg Engagement": score,
+            "Note": "low — consider removing" if score < 0.20 else "",
+        }
         for z, score in sorted(st.session_state.zone_stats.items(), key=lambda x: x[1])
     ]
-    st.dataframe(pd.DataFrame(rows), width='stretch', hide_index=True)
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 def render_confirmed_tab(decisions: dict) -> None:
@@ -154,7 +201,9 @@ def render_confirmed_tab(decisions: dict) -> None:
         for f in valid:
             by_cat.setdefault(f["category"], []).append(f)
         for cat, findings in sorted(by_cat.items()):
-            with st.expander(f"{cat.replace('_', ' ').title()} ({len(findings)})", expanded=True):
+            with st.expander(
+                f"{cat.replace('_', ' ').title()} ({len(findings)})", expanded=True
+            ):
                 for f in findings:
                     st.code(f["excerpt"], language=None)
     if disagree:
@@ -191,7 +240,12 @@ def render_rate_threads_tab() -> None:
                         st.session_state[f"editing_{t.session_id}"] = True
                         st.rerun()
                 else:
-                    note = st.text_input("Note (optional)", key=f"note_{t.session_id}", label_visibility="collapsed", placeholder="Note (optional)")
+                    note = st.text_input(
+                        "Note (optional)",
+                        key=f"note_{t.session_id}",
+                        label_visibility="collapsed",
+                        placeholder="Note (optional)",
+                    )
                     c1, c2 = st.columns(2)
                     if c1.button("Good", key=f"good_{t.session_id}", type="primary"):
                         save_thread_rating(t.session_id, "good", note)
@@ -242,11 +296,66 @@ def render_insights_tab() -> None:
     if modes:
         st.subheader("Failure mode rates by rating")
         import pandas as pd
+
         rows = []
         for rating, dims in modes.items():
             for dim, rate in dims.items():
-                rows.append({"Rating": rating, "Dimension": dim.replace("_", " "), "Rate": rate})
+                rows.append(
+                    {"Rating": rating, "Dimension": dim.replace("_", " "), "Rate": rate}
+                )
         st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+
+_KIND_LABELS = {
+    "claude_md": "CLAUDE.md",
+    "skill": "Skills",
+    "agent": "Agents",
+    "other": "Other",
+}
+
+
+def render_templates_tab() -> None:
+    if not st.session_state.templates_ran:
+        st.info("Set a Templates directory in the sidebar and click Analyze templates.")
+        return
+    results = st.session_state.template_results
+    if not results:
+        st.info("No .md or .txt template files found in that directory.")
+        return
+
+    st.metric("Template files analyzed", len(results))
+    grouped: dict[str, list] = {}
+    for r in results:
+        grouped.setdefault(r.kind, []).append(r)
+
+    for kind in ("claude_md", "skill", "agent", "other"):
+        group = grouped.get(kind)
+        if not group:
+            continue
+        st.subheader(f"{_KIND_LABELS[kind]} ({len(group)})")
+        for r in group:
+            with st.expander(f"{r.path.name} — {r.word_count} words"):
+                st.caption(str(r.path))
+                if r.zone_scores:
+                    zone_rows = [
+                        {"Zone": z, "Share of file": f"{share:.0%}"}
+                        for z, share in sorted(
+                            r.zone_scores.items(), key=lambda x: -x[1]
+                        )
+                    ]
+                    st.dataframe(
+                        pd.DataFrame(zone_rows), width="stretch", hide_index=True
+                    )
+                if r.findings:
+                    st.markdown("**Findings**")
+                    for f in r.findings:
+                        st.markdown(
+                            f"`{f['category']}` · **{f.get('confidence', '?')}**"
+                        )
+                        st.code(f.get("excerpt", ""), language=None)
+                        st.caption(f.get("suggestion", ""))
+                else:
+                    st.caption("No audit findings (or audit skipped).")
 
 
 def main() -> None:
@@ -254,9 +363,18 @@ def main() -> None:
     init_state()
     decisions = load_decisions()
     render_sidebar()
-    tab_s, tab_rt, tab_r, tab_f, tab_z, tab_i, tab_c = st.tabs([
-        "Summary", "Rate Threads", "Rewrite Examples", "Frequency", "Zones", "Insights", "Confirmed"
-    ])
+    tab_s, tab_rt, tab_r, tab_f, tab_z, tab_i, tab_c, tab_t = st.tabs(
+        [
+            "Summary",
+            "Rate Threads",
+            "Rewrite Examples",
+            "Frequency",
+            "Zones",
+            "Insights",
+            "Confirmed",
+            "Templates",
+        ]
+    )
     with tab_s:
         render_summary_tab()
     with tab_rt:
@@ -271,6 +389,8 @@ def main() -> None:
         render_insights_tab()
     with tab_c:
         render_confirmed_tab(decisions)
+    with tab_t:
+        render_templates_tab()
 
 
 if __name__ == "__main__":
