@@ -42,11 +42,13 @@ def main(
     pairs = load_all_pairs(transcripts_dir)[:limit]
     console.print(f"Found [bold]{len(pairs)}[/bold] prompt/response pairs.")
 
-    audit_findings = []
+    audit_findings, audit_failures = [], []
     if not skip_audit:
         console.print("Pass 1: LLM audit...")
-        audit_findings = audit_pairs(pairs)
+        audit_findings, audit_failures = audit_pairs(pairs)
         console.print(f"  {len(audit_findings)} finding(s)")
+        for e in audit_failures:
+            console.print(f"  [red]{e}[/red]")
 
     console.print("Pass 2: Statistical frequency...")
     filler_patterns = extract_filler_patterns(audit_findings)
@@ -56,6 +58,9 @@ def main(
     zone_stats = analyze_structure(pairs)
 
     console.print("Generating report...")
-    report = generate_report(audit_findings, freq_table, zone_stats)
+    report = generate_report(audit_findings, freq_table, zone_stats, audit_failures)
     output.write_text(report, encoding="utf-8")
     console.print(f"Report written to [bold]{output}[/bold].")
+    if audit_failures:
+        console.print(f"[red]LLM audit failed for {len(audit_failures)} of {len(pairs)} pair(s).[/red]")
+        raise typer.Exit(code=1)

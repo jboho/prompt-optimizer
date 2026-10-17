@@ -36,8 +36,9 @@ def run_pipeline(
     st.session_state.pairs = pairs
     threads = load_threads(transcripts_dir)
     st.session_state.threads = threads
-    audit_findings = [] if skip_audit else audit_pairs(pairs)
+    audit_findings, audit_failures = ([], []) if skip_audit else audit_pairs(pairs)
     st.session_state.audit_findings = audit_findings
+    st.session_state.audit_failures = audit_failures
     filler_patterns = extract_filler_patterns(audit_findings)
     corpus = [p["prompt"] for p in pairs]
     if use_history:
@@ -45,7 +46,10 @@ def run_pipeline(
     st.session_state.freq_table = compute_frequencies(corpus, filler_patterns)
     st.session_state.zone_stats = analyze_structure(pairs)
     st.session_state.report_md = generate_report(
-        audit_findings, st.session_state.freq_table, st.session_state.zone_stats
+        audit_findings,
+        st.session_state.freq_table,
+        st.session_state.zone_stats,
+        audit_failures,
     )
     st.session_state.ran = True
 
@@ -100,6 +104,12 @@ def render_summary_tab() -> None:
         st.info("Configure options in the sidebar and click Run.")
         return
     st.metric("Pairs loaded", len(st.session_state.pairs))
+    failures = st.session_state.audit_failures
+    if failures:
+        st.error(
+            f"LLM audit failed for {len(failures)} pair(s); findings are incomplete.\n\n"
+            + "\n".join(f"- {e}" for e in failures)
+        )
     cats = Counter(f["category"] for f in st.session_state.audit_findings)
     for col, label in zip(
         st.columns(4),
