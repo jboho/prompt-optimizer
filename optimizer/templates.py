@@ -40,6 +40,7 @@ class TemplateResult:
     zone_scores: dict[str, float]
     findings: list[dict] = field(default_factory=list)
     word_count: int = 0
+    audit_error: str | None = None
 
 
 def classify_kind(path: Path) -> str:
@@ -72,24 +73,22 @@ def discover_templates(base_dir: Path) -> list[Path]:
 
 
 def _audit_template(client: anthropic.Anthropic, text: str, model: str) -> list[dict]:
+    """Raises on API or parse failure so the caller can tell it from a clean file."""
     user_content = f"{_RUBRIC}\n\n---\n\nFILE CONTENTS:\n{text[:6000]}"
-    try:
-        msg = client.messages.create(
-            model=model,
-            max_tokens=1024,
-            messages=[{"role": "user", "content": user_content}],
-        )
-        raw = msg.content[0].text.strip()
-        if raw.startswith("```"):
-            raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
-        result = json.loads(raw)
-        return [
-            f
-            for f in result.get("findings", [])
-            if f.get("category") in TEMPLATE_CATEGORIES
-        ]
-    except (json.JSONDecodeError, KeyError, IndexError, anthropic.APIError):
-        return []
+    msg = client.messages.create(
+        model=model,
+        max_tokens=1024,
+        messages=[{"role": "user", "content": user_content}],
+    )
+    raw = msg.content[0].text.strip()
+    if raw.startswith("```"):
+        raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
+    result = json.loads(raw)
+    return [
+        f
+        for f in result.get("findings", [])
+        if f.get("category") in TEMPLATE_CATEGORIES
+    ]
 
 
 def analyze_templates(
@@ -111,7 +110,19 @@ def analyze_templates(
             continue
         if not text.strip():
             continue
-        findings = [] if skip_audit else _audit_template(client, text, model)
+        findings: list[dict] = []
+        audit_error = None
+        if not skip_audit:
+            try:
+                findings = _audit_template(client, text, model)
+            except (
+                json.JSONDecodeError,
+                KeyError,
+                IndexError,
+                AttributeError,
+                anthropic.APIError,
+            ) as e:
+                audit_error = f"{type(e).__name__}: {e}"
         for f in findings:
             f["source_file"] = str(path)
         results.append(
@@ -121,6 +132,7 @@ def analyze_templates(
                 zone_scores=zone_composition(text),
                 findings=findings,
                 word_count=len(text.split()),
+                audit_error=audit_error,
             )
         )
     return results

@@ -334,6 +334,12 @@ def render_templates_tab() -> None:
         return
 
     st.metric("Template files analyzed", len(results))
+    failed = [r for r in results if r.audit_error]
+    if failed:
+        st.error(
+            f"LLM audit failed for {len(failed)} file(s); findings are incomplete.\n\n"
+            + "\n".join(f"- {r.path.name}: {r.audit_error}" for r in failed)
+        )
     grouped: dict[str, list] = {}
     for r in results:
         grouped.setdefault(r.kind, []).append(r)
@@ -364,6 +370,8 @@ def render_templates_tab() -> None:
                         )
                         st.code(f.get("excerpt", ""), language=None)
                         st.caption(f.get("suggestion", ""))
+                elif r.audit_error:
+                    st.caption("Audit failed for this file.")
                 else:
                     st.caption("No audit findings (or audit skipped).")
 

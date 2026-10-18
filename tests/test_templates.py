@@ -1,6 +1,9 @@
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import anthropic
+import httpx
+
 from optimizer.templates import (
     TEMPLATE_CATEGORIES,
     TemplateResult,
@@ -95,6 +98,35 @@ def test_analyze_templates_handles_malformed_json(tmp_path):
         MockClient.return_value.messages.create.return_value = mock_msg
         results = analyze_templates(discover_templates(tmp_path))
     assert results[0].findings == []
+    assert "JSONDecodeError" in results[0].audit_error
+
+
+def test_analyze_templates_records_api_error(tmp_path):
+    _write(tmp_path / "a.txt", "Some structured prompt content here.")
+    _write(tmp_path / "b.txt", "Please write clean code and be thorough always.")
+    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+    good = MagicMock()
+    good.content = [MagicMock(text=MOCK_RESPONSE_JSON)]
+    with patch("optimizer.templates.anthropic.Anthropic") as MockClient:
+        MockClient.return_value.messages.create.side_effect = [
+            anthropic.APIConnectionError(request=request),
+            good,
+        ]
+        results = analyze_templates(discover_templates(tmp_path))
+    by_name = {r.path.name: r for r in results}
+    assert "APIConnectionError" in by_name["a.txt"].audit_error
+    assert by_name["b.txt"].audit_error is None
+    assert len(by_name["b.txt"].findings) == 1
+
+
+def test_analyze_templates_records_missing_content(tmp_path):
+    _write(tmp_path / "sys.txt", "Some structured prompt content here.")
+    with patch("optimizer.templates.anthropic.Anthropic") as MockClient:
+        mock_msg = MagicMock()
+        mock_msg.content = []
+        MockClient.return_value.messages.create.return_value = mock_msg
+        results = analyze_templates(discover_templates(tmp_path))
+    assert "IndexError" in results[0].audit_error
 
 
 def test_analyze_templates_skips_empty_files(tmp_path):
