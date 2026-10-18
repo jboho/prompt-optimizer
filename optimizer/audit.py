@@ -25,6 +25,13 @@ Return ONLY a JSON object with key "findings" (array). Each element:
 If no issues found, return {"findings": []}."""
 
 
+class AuditFailure(Exception):
+    def __init__(self, prompt: str, cause: Exception) -> None:
+        self.prompt = prompt
+        self.cause = cause
+        super().__init__(f"audit failed for prompt {prompt[:60]!r}: {type(cause).__name__}: {cause}")
+
+
 def _audit_pair(client: anthropic.Anthropic, pair: dict, model: str) -> list[dict]:
     prompt_text = pair["prompt"]
     user_content = f"{_RUBRIC}\n\n---\n\nPROMPT:\n{prompt_text}\n\nRESPONSE:\n{pair['response'][:600]}"
@@ -43,18 +50,26 @@ def _audit_pair(client: anthropic.Anthropic, pair: dict, model: str) -> list[dic
             for f in result.get("findings", [])
             if f.get("category") in CATEGORIES
         ]
-    except (json.JSONDecodeError, KeyError, IndexError, anthropic.APIError):
-        return []
+    except (json.JSONDecodeError, KeyError, IndexError, AttributeError, anthropic.APIError) as e:
+        raise AuditFailure(prompt_text, e) from e
 
 
-def audit_pairs(pairs: list[dict], model: str = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")) -> list[dict]:
+def audit_pairs(
+    pairs: list[dict], model: str = os.environ.get("ANTHROPIC_MODEL", "claude-haiku-4-5-20251001")
+) -> tuple[list[dict], list[AuditFailure]]:
     client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY"))
     seen: set[str] = set()
     all_findings = []
+    failures = []
     for pair in pairs:
-        for f in _audit_pair(client, pair, model):
+        try:
+            pair_findings = _audit_pair(client, pair, model)
+        except AuditFailure as e:
+            failures.append(e)
+            continue
+        for f in pair_findings:
             key = f.get("category", "") + f.get("excerpt", "")
             if key not in seen:
                 seen.add(key)
                 all_findings.append(f)
-    return all_findings
+    return all_findings, failures

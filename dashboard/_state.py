@@ -39,6 +39,7 @@ def init_state() -> None:
         "pairs": [],
         "threads": [],
         "audit_findings": [],
+        "audit_failures": [],
         "freq_table": {},
         "zone_stats": {},
         "report_md": "",

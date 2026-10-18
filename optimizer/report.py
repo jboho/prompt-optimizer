@@ -63,13 +63,27 @@ def _appendix(audit_findings: list[dict]) -> list[str]:
     return lines + [""]
 
 
+def _audit_failures(failures: list) -> list[str]:
+    if not failures:
+        return []
+    lines = [
+        f"> **Warning:** the LLM audit failed for {len(failures)} pair(s); findings below are incomplete.",
+        "",
+    ]
+    for e in failures:
+        lines.append(f"- {e}")
+    return lines + [""]
+
+
 def generate_report(
     audit_findings: list[dict],
     freq_table: dict,
     zone_stats: dict[str, float],
+    audit_failures: list | None = None,
 ) -> str:
     sections = (
         ["# Prompt Optimizer Report", ""]
+        + _audit_failures(audit_failures or [])
         + _executive_summary(audit_findings)
         + _rewrite_examples(audit_findings)
         + _frequency_table(freq_table)
