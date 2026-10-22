@@ -30,7 +30,7 @@ Replace the Zones tab for Claude Code sessions with a classifier built around pa
 
 The constraint density signal cross-referenced against `ignored_instruction` findings gives a direct signal: if you write many constraints and they're consistently flagged as ignored, stop writing them.
 
-**`history.jsonl` frequency corpus**
+**`history.jsonl` frequency corpus** — Done: `load_history_prompts` feeds it into the frequency pass (dashboard toggle)
 
 `~/.claude/history.jsonl` contains ~1000 raw prompt entries without paired responses. Add a loader that reads this file and feeds it into the frequency pass only — expanding the corpus for filler phrase detection without requiring a full transcript pair.
 
@@ -48,8 +48,6 @@ Shipped in `optimizer/templates.py` plus a **Templates** tab in the dashboard:
 - Zone analysis for a standalone file uses `structure.zone_composition()` — the share of the file's words in each zone (constraints / instruction / context / examples) — because there is no paired response to measure engagement against.
 - The LLM audit uses a template-specific rubric (redundancy / contradiction *within a file*, over-specification, filler) rather than the transcript rubric that compares a prompt to its response.
 - Sidebar has a **Template files** section (directory input + skip-audit + "Analyze templates"); results render in the **Templates** tab grouped by kind.
-
-Not done: CLI parity (`--templates-dir`) — the dashboard is the analysis surface for now.
 
 ---
 
