@@ -64,6 +64,7 @@ Eval decisions persist to `eval_decisions.json` and thread ratings to `thread_ra
 python run_optimizer.py --help
 python run_optimizer.py --skip-audit --output report.md
 python run_optimizer.py --dir ~/.claude/projects --limit 200
+python run_optimizer.py --templates-dir ~/.claude --skip-audit   # also analyze template files
 ```
 
 ## Finding categories

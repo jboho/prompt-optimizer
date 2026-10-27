@@ -77,3 +77,53 @@ def test_generate_report_handles_empty_inputs():
     report = generate_report([], {}, {})
     assert isinstance(report, str)
     assert len(report) > 0
+
+
+def _template_result(**kw):
+    from pathlib import Path
+
+    from optimizer.templates import TemplateResult
+
+    defaults = dict(
+        path=Path("/x/CLAUDE.md"),
+        kind="claude_md",
+        zone_scores={"instruction": 0.7, "context": 0.3},
+        findings=[],
+        word_count=120,
+    )
+    return TemplateResult(**{**defaults, **kw})
+
+
+def test_report_omits_template_section_by_default():
+    assert "Template Analysis" not in generate_report(AUDIT_FINDINGS, FREQ_TABLE, ZONE_STATS)
+
+
+def test_report_template_section_lists_files_and_findings():
+    result = _template_result(
+        findings=[
+            {
+                "category": "over_specified",
+                "excerpt": "write clean code",
+                "suggestion": "Remove it.",
+                "confidence": "high",
+            }
+        ]
+    )
+    report = generate_report([], {}, {}, template_results=[result])
+    assert "## Template Analysis" in report
+    assert "/x/CLAUDE.md (claude_md, 120 words)" in report
+    assert "| instruction | 70% |" in report
+    assert "[over_specified] (high) `write clean code`" in report
+
+
+def test_report_template_section_shows_audit_failure():
+    result = _template_result(audit_error="APIConnectionError: down")
+    report = generate_report([], {}, {}, template_results=[result])
+    assert "the LLM audit failed for 1 file(s)" in report
+    assert "APIConnectionError: down" in report
+    assert "Audit failed for this file." in report
+
+
+def test_report_template_section_empty_result():
+    report = generate_report([], {}, {}, template_results=[])
+    assert "No .md or .txt template files found." in report

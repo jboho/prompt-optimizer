@@ -75,11 +75,45 @@ def _audit_failures(failures: list) -> list[str]:
     return lines + [""]
 
 
+def _template_section(template_results: list) -> list[str]:
+    lines = ["## Template Analysis", ""]
+    if not template_results:
+        return lines + ["No .md or .txt template files found.", ""]
+    failed = [r for r in template_results if r.audit_error]
+    if failed:
+        lines += [
+            f"> **Warning:** the LLM audit failed for {len(failed)} file(s); findings below are incomplete.",
+            "",
+        ]
+        lines += [f"- {r.path}: {r.audit_error}" for r in failed] + [""]
+    lines.append(f"{len(template_results)} template file(s) analyzed.")
+    lines.append("")
+    for r in template_results:
+        lines += [f"### {r.path} ({r.kind}, {r.word_count} words)", ""]
+        if r.zone_scores:
+            lines += ["| Zone | Share of file |", "|------|---------------|"]
+            for zone, share in sorted(r.zone_scores.items(), key=lambda x: -x[1]):
+                lines.append(f"| {zone} | {share:.0%} |")
+            lines.append("")
+        if r.findings:
+            for f in r.findings:
+                lines.append(
+                    f"- [{f['category']}] ({f.get('confidence', '?')}) `{f.get('excerpt', '')}` — {f.get('suggestion', '')}"
+                )
+            lines.append("")
+        elif r.audit_error:
+            lines += ["Audit failed for this file.", ""]
+        else:
+            lines += ["No audit findings (or audit skipped).", ""]
+    return lines
+
+
 def generate_report(
     audit_findings: list[dict],
     freq_table: dict,
     zone_stats: dict[str, float],
     audit_failures: list | None = None,
+    template_results: list | None = None,
 ) -> str:
     sections = (
         ["# Prompt Optimizer Report", ""]
@@ -89,5 +123,6 @@ def generate_report(
         + _frequency_table(freq_table)
         + _zone_table(zone_stats)
         + _appendix(audit_findings)
+        + (_template_section(template_results) if template_results is not None else [])
     )
     return "\n".join(sections)
