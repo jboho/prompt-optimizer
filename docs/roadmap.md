@@ -51,9 +51,18 @@ Shipped in `optimizer/templates.py` plus a **Templates** tab in the dashboard:
 
 ---
 
-## Phase 3 — Feedback Loop
+## Phase 3 — Feedback Loop — Parked
 
 **Goal:** close the loop from findings back into how prompts are written.
+
+**Status:** parked on 2026-11-30. The only feedback data is 12 findings marked Valid (all from 2026-06-27, from 8 distinct prompts), and no thread ratings exist. An export would repeat what that one session showed, and a length trend needs repeated runs that haven't happened.
+
+**Start this phase when both hold:**
+
+- The dashboard has been run on the user's own prompts (including the `history.jsonl` corpus) and at least about 50 findings are marked, across 20 or more distinct prompts.
+- At least one finding category repeats often enough that the user would write a rule for it.
+
+**Order when started:** build the Markdown export first. Leave length trends and the stretch item until the export has been used at least once.
 
 - Export validated findings (human-marked Valid) to a personal prompt style guide in Markdown
 - Track prompt length trends over time as findings are applied — did average prompt length decrease after a review session?
