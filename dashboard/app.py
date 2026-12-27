@@ -149,7 +149,7 @@ def render_summary_tab() -> None:
 def _save(save: Callable[..., None], *args: object) -> None:
     try:
         save(*args)
-    except ValueError as e:
+    except (ValueError, OSError) as e:
         st.error(str(e))
     else:
         st.rerun()

@@ -40,3 +40,10 @@ def test_damaged_state_file_is_reported(tmp_path, monkeypatch):
     at = _app(tmp_path, monkeypatch)
     assert not at.exception
     assert any("ratings.json" in w.value for w in at.warning)
+
+
+def test_binary_state_file_is_reported_by_name(tmp_path, monkeypatch):
+    (tmp_path / "ratings.json").write_bytes(b"\xff\xfe\x00")
+    at = _app(tmp_path, monkeypatch)
+    assert not at.exception
+    assert any("ratings.json" in w.value for w in at.warning)

@@ -44,6 +44,8 @@ def _typed_prompt(obj: dict, blocks: list[str]) -> str | None:
         return None
     if str(obj.get("entrypoint", "")).startswith("sdk"):
         return None
+    if obj.get("promptSource") == "suggestion_accepted":
+        return None
     text = " ".join(
         b for b in blocks if not b.startswith(_INJECTED_PREFIXES) and not _TAGGED_RE.match(b)
     )
@@ -68,11 +70,6 @@ def _read_entries(path: Path) -> list[dict]:
 
 def _queued_as_user_lines(entries: list[dict]) -> list[dict]:
     """A message typed while Claude is working is stored as an attachment, not a user line."""
-    user_texts = {
-        " ".join(_text_blocks(e.get("message", {}).get("content")))
-        for e in entries
-        if e.get("type") == "user"
-    }
     result = []
     for entry in entries:
         attachment = entry.get("attachment") or {}
@@ -82,10 +79,8 @@ def _queued_as_user_lines(entries: list[dict]) -> list[dict]:
             and attachment.get("commandMode") == "prompt"
             and (attachment.get("origin") or {}).get("kind") == "human"
         ):
-            content = attachment.get("prompt")
-            if " ".join(_text_blocks(content)) in user_texts:
-                continue
-            entry = {**entry, "type": "user", "origin": attachment["origin"], "message": {"content": content}}
+            message = {"content": attachment.get("prompt")}
+            entry = {**entry, "type": "user", "queued": True, "origin": attachment["origin"], "message": message}
         result.append(entry)
     return result
 
@@ -101,16 +96,22 @@ def _ends_turn(obj: dict, blocks: list[str]) -> bool:
 
 
 def load_pairs_from_file(path: Path, min_words: int = MIN_WORD_COUNT) -> list[dict]:
-    turns: list[tuple[str, list[str]]] = []
+    turns: list[list] = []  # [prompt, replies]
     open_turn = False
     for obj in _read_entries(path):
         content = obj.get("message", {}).get("content", [])
         blocks = _text_blocks(content)
         if obj.get("type") == "user" and not _is_tool_result(content) and _ends_turn(obj, blocks):
             prompt = _typed_prompt(obj, blocks)
+            unanswered = open_turn and not turns[-1][1]
+            if unanswered and prompt == turns[-1][0]:
+                continue  # one message stored twice
+            if unanswered and prompt and obj.get("queued"):
+                turns[-1][0] += "\n" + prompt
+                continue
             open_turn = bool(prompt) and len(prompt.split()) >= min_words
             if open_turn:
-                turns.append((prompt, []))
+                turns.append([prompt, []])
         elif obj.get("type") == "assistant" and open_turn and any(blocks):
             turns[-1][1].append(" ".join(blocks).strip())
     return [{"prompt": p, "response": "\n".join(r)} for p, r in turns if r]

@@ -16,7 +16,7 @@ Three-pass pipeline against your Claude Code JSONL transcripts:
 2. **Statistical frequency** — counts how often flagged filler phrases appear in the prompts loaded for this run (plus `history.jsonl` in the dashboard)
 3. **Zone analysis** — classifies prompt text into structural zones (context, instructions, constraints, examples) and scores each zone by how many of its words (4+ letters) also appear in the response. This is a rough signal and does not show that a zone changed the response
 
-Only text you typed counts as a prompt. Slash commands, shell output, editor selections and other tagged blocks that tools insert are skipped (your own pastes are kept), and so are scripted runs such as `claude -p`. The audit skips prompts under 6 words; Rate Threads and Insights count them. The response is all of Claude's text up to your next message.
+Only text you typed counts as a prompt. Slash commands (including anything typed after them), shell output, accepted prompt suggestions, scripted or SDK runs such as `claude -p`, and messages or blocks that start with a tag or `# ` are skipped. Long pastes are kept. The filter is not a guarantee: text a tool adds after your own words in the same block is sent, and the handling of editor selections has not been tried on a real VS Code transcript. The audit skips prompts under 6 words; Rate Threads and Insights count them. The response is all of Claude's text up to your next message.
 
 The LLM audit only sees the first 600 characters of each response, so treat `ignored_instruction` findings with caution. It never re-runs a prompt to test whether removing text changes the answer.
 

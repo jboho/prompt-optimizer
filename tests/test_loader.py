@@ -172,3 +172,36 @@ def test_compaction_does_not_cut_the_reply(tmp_path):
         _assistant("Part two."),
     )
     assert [p["response"] for p in load_pairs_from_file(f)] == ["Part one.\nPart two."]
+
+
+def test_queued_message_before_any_reply_joins_the_prompt(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _queued("also update the readme"),
+        _queued("thanks"),
+        _assistant("Done."),
+    )
+    assert [p["prompt"] for p in load_pairs_from_file(f)] == [
+        "please fix the failing loader test now\nalso update the readme\nthanks"
+    ]
+
+
+def test_queued_message_repeating_an_earlier_one_is_kept(tmp_path):
+    again = "please run the whole test suite again"
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user(again),
+        _assistant("First."),
+        _user("now fix the parser bug you found"),
+        _assistant("Fixed."),
+        _queued(again),
+        _assistant("Second."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["First.", "Fixed.", "Second."]
+
+
+def test_accepted_prompt_suggestion_is_skipped(tmp_path):
+    entry = _user("run the tests and commit the result", promptSource="suggestion_accepted")
+    f = _jsonl(tmp_path / "s.jsonl", entry, _assistant("Done."))
+    assert load_pairs_from_file(f) == []
