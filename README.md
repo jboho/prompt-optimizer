@@ -1,6 +1,6 @@
 # prompt-optimizer
 
-Mines Claude Code transcript history to find redundant patterns in prompts — filler phrases, over-specified instructions, ignored constraints, and structural dead weight. Surfaces findings through a Streamlit dashboard with interactive human eval.
+Mines Claude Code transcript history to find redundant patterns in prompts — filler phrases, over-specified instructions, and ignored constraints. Surfaces findings through a Streamlit dashboard with interactive human eval.
 
 ## Status
 
@@ -16,7 +16,7 @@ Three-pass pipeline against your Claude Code JSONL transcripts:
 2. **Statistical frequency** — counts how often flagged filler phrases appear in the prompts loaded for this run (plus `history.jsonl` in the dashboard)
 3. **Zone analysis** — classifies prompt text into structural zones (context, instructions, constraints, examples) and scores each zone by how many of its words (4+ letters) also appear in the response. This is a rough signal and does not show that a zone changed the response
 
-Only text you typed counts as a prompt: slash commands, shell output and messages inserted by tools are skipped, as are prompts under 6 words. The response is all of Claude's text up to your next message.
+Only text you typed counts as a prompt. Slash commands, shell output, editor selections and other tagged blocks that tools insert are skipped (your own pastes are kept), and so are scripted runs such as `claude -p`. The audit skips prompts under 6 words; Rate Threads and Insights count them. The response is all of Claude's text up to your next message.
 
 The LLM audit only sees the first 600 characters of each response, so treat `ignored_instruction` findings with caution. It never re-runs a prompt to test whether removing text changes the answer.
 

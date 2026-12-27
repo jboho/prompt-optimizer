@@ -7,25 +7,28 @@ MIN_WORD_COUNT = 6
 _INJECTED_PREFIXES = (
     "Base directory for this skill:",
     "[Request interrupted",
-    "<system-reminder>",
     "# ",  # markdown header — skill files injected into user turn
-    "<command-",
-    "<local-command-",
-    "<bash-",
-    "<task-notification",
     "Caveat:",
 )
+
+# Claude Code and editor extensions wrap what they insert in tags (slash commands, shell output,
+# selected code, terminal output). Skip any tagged block, so that new tags are skipped too.
+# <pasted_content> is the exception: it holds the user's own paste.
+_TAGGED_RE = re.compile(r"<(?!pasted_content)[A-Za-z][\w-]*[\s/>]")
 
 _IMAGE_RE = re.compile(r"\[Image[^\]]*\]", re.IGNORECASE)
 
 
-def _text_of(content: str | list) -> str:
+def _text_blocks(content: str | list) -> list[str]:
     if isinstance(content, str):
-        return content.strip()
+        return [content.strip()]
     if not isinstance(content, list):
-        return ""
-    blocks = [b for b in content if isinstance(b, dict)]
-    return " ".join(b["text"] for b in blocks if b.get("type") == "text" and b.get("text")).strip()
+        return []
+    return [
+        b["text"].strip()
+        for b in content
+        if isinstance(b, dict) and b.get("type") == "text" and b.get("text")
+    ]
 
 
 def _is_tool_result(content: str | list) -> bool:
@@ -34,13 +37,16 @@ def _is_tool_result(content: str | list) -> bool:
     )
 
 
-def _typed_prompt(obj: dict, text: str) -> str | None:
-    """The text, if a person typed it; None for anything Claude Code or a tool inserted."""
+def _typed_prompt(obj: dict, blocks: list[str]) -> str | None:
+    """The part a person typed; None for anything Claude Code, a script or a tool inserted."""
     origin = (obj.get("origin") or {}).get("kind")
-    if obj.get("isMeta") or obj.get("isCompactSummary") or origin not in (None, "human"):
+    if obj.get("isMeta") or origin not in (None, "human"):
         return None
-    if text.startswith(_INJECTED_PREFIXES):
+    if str(obj.get("entrypoint", "")).startswith("sdk"):
         return None
+    text = " ".join(
+        b for b in blocks if not b.startswith(_INJECTED_PREFIXES) and not _TAGGED_RE.match(b)
+    )
     return _IMAGE_RE.sub("", text).strip() or None
 
 
@@ -55,14 +61,43 @@ def _read_entries(path: Path) -> list[dict]:
             entries.append(json.loads(line))
         except json.JSONDecodeError:
             continue
-    return [e for e in entries if isinstance(e, dict) and not e.get("isSidechain")]
+    return _queued_as_user_lines(
+        [e for e in entries if isinstance(e, dict) and not e.get("isSidechain")]
+    )
 
 
-def _ends_turn(obj: dict, text: str) -> bool:
+def _queued_as_user_lines(entries: list[dict]) -> list[dict]:
+    """A message typed while Claude is working is stored as an attachment, not a user line."""
+    user_texts = {
+        " ".join(_text_blocks(e.get("message", {}).get("content")))
+        for e in entries
+        if e.get("type") == "user"
+    }
+    result = []
+    for entry in entries:
+        attachment = entry.get("attachment") or {}
+        if (
+            entry.get("type") == "attachment"
+            and attachment.get("type") == "queued_command"
+            and attachment.get("commandMode") == "prompt"
+            and (attachment.get("origin") or {}).get("kind") == "human"
+        ):
+            content = attachment.get("prompt")
+            if " ".join(_text_blocks(content)) in user_texts:
+                continue
+            entry = {**entry, "type": "user", "origin": attachment["origin"], "message": {"content": content}}
+        result.append(entry)
+    return result
+
+
+def _ends_turn(obj: dict, blocks: list[str]) -> bool:
     """Whether this user line starts something new, so later replies belong elsewhere."""
+    if obj.get("isCompactSummary"):
+        return False
     if obj.get("origin"):
         return True
-    return bool(text) and not obj.get("isMeta") and not text.startswith(("<system-reminder>", "Base directory"))
+    text = " ".join(blocks)
+    return bool(text) and not obj.get("isMeta") and not text.startswith("Base directory")
 
 
 def load_pairs_from_file(path: Path, min_words: int = MIN_WORD_COUNT) -> list[dict]:
@@ -70,14 +105,14 @@ def load_pairs_from_file(path: Path, min_words: int = MIN_WORD_COUNT) -> list[di
     open_turn = False
     for obj in _read_entries(path):
         content = obj.get("message", {}).get("content", [])
-        text = _text_of(content)
-        if obj.get("type") == "user" and not _is_tool_result(content) and _ends_turn(obj, text):
-            prompt = _typed_prompt(obj, text)
+        blocks = _text_blocks(content)
+        if obj.get("type") == "user" and not _is_tool_result(content) and _ends_turn(obj, blocks):
+            prompt = _typed_prompt(obj, blocks)
             open_turn = bool(prompt) and len(prompt.split()) >= min_words
             if open_turn:
                 turns.append((prompt, []))
-        elif obj.get("type") == "assistant" and open_turn and text:
-            turns[-1][1].append(text)
+        elif obj.get("type") == "assistant" and open_turn and any(blocks):
+            turns[-1][1].append(" ".join(blocks).strip())
     return [{"prompt": p, "response": "\n".join(r)} for p, r in turns if r]
 
 

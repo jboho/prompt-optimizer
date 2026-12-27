@@ -34,6 +34,11 @@ def require_api_key() -> None:
         raise ConfigurationError("ANTHROPIC_API_KEY is not set. Add it to .env, or skip the LLM audit.")
 
 
+def known_confidence(value: object) -> str:
+    """The model writes this field, and it is shown as Markdown, so allow only the known values."""
+    return value if value in ("high", "medium", "low") else "low"
+
+
 def _usable(finding: object) -> bool:
     return (
         isinstance(finding, dict)
@@ -64,7 +69,7 @@ def _audit_pair(client: anthropic.Anthropic, pair: dict, model: str) -> list[dic
             raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
         result = json.loads(raw)
         return [
-            {"confidence": "low", **f, "source_prompt": prompt_text}
+            {**f, "confidence": known_confidence(f.get("confidence")), "source_prompt": prompt_text}
             for f in result.get("findings", [])
             if _usable(f)
         ]

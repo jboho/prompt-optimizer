@@ -119,3 +119,56 @@ def test_response_includes_all_text_until_the_next_prompt(tmp_path):
         _assistant("Unrelated follow up."),
     )
     assert [p["response"] for p in load_pairs_from_file(f)] == ["I'll look.\nFixed it."]
+
+
+@pytest.mark.parametrize(
+    "inserted",
+    [
+        "<ide_selection>API_KEY=abc123 selected in the editor</ide_selection>",
+        "<ide_opened_file>the user opened /x/.env</ide_opened_file>",
+        '<terminal name="zsh">some terminal output</terminal>',
+    ],
+)
+def test_editor_context_blocks_are_not_part_of_the_prompt(tmp_path, inserted):
+    content = [{"type": "text", "text": inserted}, {"type": "text", "text": "please fix the failing loader test now"}]
+    f = _jsonl(tmp_path / "s.jsonl", _user(content), _assistant("Done."))
+    assert [p["prompt"] for p in load_pairs_from_file(f)] == ["please fix the failing loader test now"]
+
+
+def test_scripted_prompts_are_skipped(tmp_path):
+    entry = _user("summarize this repository for the nightly job", entrypoint="sdk-cli")
+    f = _jsonl(tmp_path / "s.jsonl", entry, _assistant("Summary."))
+    assert load_pairs_from_file(f) == []
+
+
+def _queued(prompt):
+    attachment = {"type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"}, "prompt": prompt}
+    return {"type": "attachment", "attachment": attachment}
+
+
+def test_message_typed_while_claude_works_is_its_own_turn(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _assistant("Working."),
+        _queued("no, you are editing the wrong file"),
+        _assistant("Switching."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["Working.", "Switching."]
+
+
+def test_queued_message_repeated_as_a_user_line_counts_once(tmp_path):
+    text = "please fix the failing loader test now"
+    f = _jsonl(tmp_path / "s.jsonl", _queued(text), _user(text), _assistant("Done."))
+    assert len(load_pairs_from_file(f)) == 1
+
+
+def test_compaction_does_not_cut_the_reply(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _assistant("Part one."),
+        _user("summary of the conversation so far", isCompactSummary=True),
+        _assistant("Part two."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["Part one.\nPart two."]

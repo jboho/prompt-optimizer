@@ -29,6 +29,17 @@ def _write(path: Path, data: dict) -> None:
     tmp.replace(path)
 
 
+def state_errors() -> list[str]:
+    """Messages for state files that exist but cannot be read."""
+    errors = []
+    for path in (DECISIONS_FILE, THREAD_RATINGS_FILE):
+        try:
+            _read_for_write(path)
+        except (ValueError, OSError) as e:
+            errors.append(str(e))
+    return errors
+
+
 def load_decisions(decisions_file: Path | None = None) -> dict:
     try:
         return _read_for_write(decisions_file or DECISIONS_FILE)

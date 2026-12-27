@@ -5,6 +5,7 @@ from pathlib import Path
 
 import anthropic
 
+from optimizer.audit import known_confidence
 from optimizer.structure import zone_composition
 
 TEMPLATE_CATEGORIES = ("redundant", "contradiction", "over_specified", "filler_phrase")
@@ -63,7 +64,7 @@ def _is_prompt_file(path: Path) -> bool:
     if ".claude" not in parts:
         return True
     below = parts[parts.index(".claude") + 1 :]
-    return path.name == "CLAUDE.md" or below[0] in _CLAUDE_PROMPT_DIRS
+    return below == ("CLAUDE.md",) or below[0] in _CLAUDE_PROMPT_DIRS
 
 
 def discover_templates(base_dir: Path) -> list[Path]:
@@ -137,6 +138,7 @@ def analyze_templates(
                 audit_error = f"{type(e).__name__}: {e}"
         for f in findings:
             f["source_file"] = str(path)
+            f["confidence"] = known_confidence(f.get("confidence"))
         results.append(
             TemplateResult(
                 path=path,

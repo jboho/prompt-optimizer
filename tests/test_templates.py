@@ -136,7 +136,7 @@ def test_analyze_templates_skips_empty_files(tmp_path):
 def test_discover_templates_in_claude_home_takes_only_prompt_files(tmp_path):
     home = tmp_path / ".claude"
     wanted = ["CLAUDE.md", "rules/a.md", "skills/s/SKILL.md", "agents/a.md", "commands/c.md"]
-    private = ["projects/p/memory/m.md", "projects/p/tool-results/t.txt", "paste-cache/x.txt", "jobs/j.md", "plugins/p/skills/SKILL.md"]
+    private = ["projects/p/memory/m.md", "projects/p/tool-results/t.txt", "paste-cache/x.txt", "jobs/j.md", "plugins/p/skills/SKILL.md", "jobs/x/tmp/CLAUDE.md"]
     for rel in wanted + private:
         (home / rel).parent.mkdir(parents=True, exist_ok=True)
         _write(home / rel, "body")

@@ -33,3 +33,10 @@ def test_run_without_an_api_key_shows_an_error_and_stays_usable(tmp_path, monkey
     assert not at.exception
     assert any("ANTHROPIC_API_KEY" in e.value for e in at.error)
     assert not at.button[0].disabled
+
+
+def test_damaged_state_file_is_reported(tmp_path, monkeypatch):
+    (tmp_path / "ratings.json").write_text("{broken")
+    at = _app(tmp_path, monkeypatch)
+    assert not at.exception
+    assert any("ratings.json" in w.value for w in at.warning)

@@ -19,6 +19,7 @@ from dashboard._state import (
     save_decision,
     load_thread_ratings,
     save_thread_rating,
+    state_errors,
 )
 from optimizer.audit import ConfigurationError, audit_pairs, require_api_key
 from optimizer.insights import build_dataframe, correlation_summary
@@ -76,6 +77,21 @@ def _run_guarded(label: str, task: Callable[..., None], *args: object) -> None:
         st.session_state.running = False
 
 
+# Cached because the walk can cover thousands of files and the page reruns on every click.
+@st.cache_data(ttl=60, show_spinner=False)
+def _count_templates(templates_dir: str) -> int:
+    return len(discover_templates(Path(templates_dir)))
+
+
+def _render_template_count(templates_dir: str) -> None:
+    try:
+        count = _count_templates(templates_dir)
+    except OSError as e:
+        st.caption(f"Could not list files: {e}")
+        return
+    st.caption(f"{count} file(s) found. With the audit on, each one is sent to Anthropic.")
+
+
 def render_sidebar() -> None:
     with st.sidebar:
         st.title("Prompt Optimizer")
@@ -105,10 +121,7 @@ def render_sidebar() -> None:
         skip_template_audit = st.checkbox(
             "Skip LLM audit (templates)", key="skip_template_audit"
         )
-        st.caption(
-            f"{len(discover_templates(templates_dir))} file(s) found. "
-            "With the audit on, each one is sent to Anthropic."
-        )
+        _render_template_count(str(templates_dir))
         if st.button("Analyze templates", disabled=st.session_state.running):
             _run_guarded("Analyzing template files...", run_template_analysis, templates_dir, skip_template_audit)
 
@@ -133,6 +146,15 @@ def render_summary_tab() -> None:
             st.code(st.session_state.report_md, language="markdown")
 
 
+def _save(save: Callable[..., None], *args: object) -> None:
+    try:
+        save(*args)
+    except ValueError as e:
+        st.error(str(e))
+    else:
+        st.rerun()
+
+
 def _render_finding_card(f: dict, decisions: dict) -> None:
     key = decision_key(f)
     with st.container(border=True):
@@ -149,11 +171,9 @@ def _render_finding_card(f: dict, decisions: dict) -> None:
                     st.error("Disagree")
             else:
                 if st.button("Valid", key=f"v_{key}"):
-                    save_decision(f, "valid")
-                    st.rerun()
+                    _save(save_decision, f, "valid")
                 if st.button("Disagree", key=f"d_{key}"):
-                    save_decision(f, "disagree")
-                    st.rerun()
+                    _save(save_decision, f, "disagree")
 
 
 def render_rewrite_tab(decisions: dict) -> None:
@@ -270,13 +290,11 @@ def render_rate_threads_tab() -> None:
                     )
                     c1, c2 = st.columns(2)
                     if c1.button("Good", key=f"good_{t.session_id}", type="primary"):
-                        save_thread_rating(t.session_id, "good", note)
                         st.session_state.pop(f"editing_{t.session_id}", None)
-                        st.rerun()
+                        _save(save_thread_rating, t.session_id, "good", note)
                     if c2.button("Bad", key=f"bad_{t.session_id}"):
-                        save_thread_rating(t.session_id, "bad", note)
                         st.session_state.pop(f"editing_{t.session_id}", None)
-                        st.rerun()
+                        _save(save_thread_rating, t.session_id, "bad", note)
 
 
 def render_insights_tab() -> None:
@@ -378,6 +396,8 @@ def render_templates_tab() -> None:
 def main() -> None:
     st.set_page_config(page_title="Prompt Optimizer", layout="wide")
     init_state()
+    for error in state_errors():
+        st.warning(error)
     decisions = load_decisions()
     render_sidebar()
     tab_s, tab_rt, tab_r, tab_f, tab_z, tab_i, tab_c, tab_t = st.tabs(

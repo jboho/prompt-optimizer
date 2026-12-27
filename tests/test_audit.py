@@ -147,3 +147,13 @@ def test_findings_missing_fields_are_dropped():
         MockClient.return_value.messages.create.return_value = mock_msg
         findings, failures = audit_pairs(SAMPLE_PAIRS)
     assert findings == [] and failures == []
+
+
+def test_unexpected_confidence_value_is_replaced():
+    reply = '{"findings": [{"category": "filler_phrase", "excerpt": "x", "suggestion": "y", "confidence": "![a](http://e)"}]}'
+    with patch("optimizer.audit.anthropic.Anthropic") as MockClient:
+        mock_msg = MagicMock()
+        mock_msg.content = [MagicMock(text=reply)]
+        MockClient.return_value.messages.create.return_value = mock_msg
+        findings, _ = audit_pairs(SAMPLE_PAIRS)
+    assert findings[0]["confidence"] == "low"

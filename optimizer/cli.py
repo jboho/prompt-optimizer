@@ -62,7 +62,7 @@ def main(
         audit_findings, audit_failures = audit_pairs(pairs)
         console.print(f"  {len(audit_findings)} finding(s)")
         for e in audit_failures:
-            console.print(f"  [red]{e}[/red]")
+            console.print(f"  {e}", style="red", markup=False)
 
     console.print("Pass 2: Statistical frequency...")
     filler_patterns = extract_filler_patterns(audit_findings)

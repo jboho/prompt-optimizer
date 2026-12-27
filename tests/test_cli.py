@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 from typer.testing import CliRunner
 
+from optimizer.audit import AuditFailure
 from optimizer.cli import app
 from optimizer.templates import TemplateResult
 
@@ -63,3 +64,15 @@ def test_audit_without_an_api_key_fails_with_a_message(tmp_path, monkeypatch):
 
     assert result.exit_code == 2, result.output
     assert "ANTHROPIC_API_KEY" in result.output
+
+
+def test_failed_audit_of_a_prompt_with_brackets_still_writes_the_report(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    (tmp_path / "transcripts").mkdir()
+    failure = AuditFailure("look in [/tmp] please", ValueError("down"))
+
+    with patch("optimizer.audit.audit_pairs", return_value=([], [failure])):
+        result = _invoke(tmp_path)
+
+    assert result.exit_code == 1, result.output
+    assert (tmp_path / "r.md").exists()
