@@ -2,6 +2,8 @@ version: 2
 updates:
   - package-ecosystem: pip
     directory: /
+    # requirements.txt states the oldest versions that work; leave them unless a release falls outside.
+    versioning-strategy: increase-if-necessary
     schedule:
       interval: weekly
     cooldown:
