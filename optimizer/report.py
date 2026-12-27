@@ -42,12 +42,11 @@ def _frequency_table(freq_table: dict) -> list[str]:
 
 
 def _zone_table(zone_stats: dict[str, float]) -> list[str]:
-    lines = ["## Structural Dead Weight (Pass 3: Zone Analysis)", ""]
+    lines = ["## Zone Analysis (Pass 3)", ""]
     if zone_stats:
-        lines += ["| Zone | Avg Engagement | Note |", "|------|---------------|------|"]
+        lines += ["| Zone | Avg Engagement |", "|------|---------------|"]
         for zone, score in sorted(zone_stats.items(), key=lambda x: x[1]):
-            note = "low — consider removing" if score < 0.20 else ""
-            lines.append(f"| {zone} | {score:.2f} | {note} |")
+            lines.append(f"| {zone} | {score:.2f} |")
     else:
         lines.append("No structural analysis data.")
     return lines + [""]

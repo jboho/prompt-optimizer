@@ -9,4 +9,8 @@ build/
 *.egg-info/
 .pytest_cache/
 eval_decisions.json
+thread_ratings.json
+*.json.tmp
+.env.*
+**/.streamlit/secrets.toml
 report.md

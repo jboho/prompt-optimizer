@@ -21,7 +21,7 @@ ANTHROPIC_MODEL=claude-haiku-4-5-20251001
 python -m pytest tests/ -v
 ```
 
-All 43 tests must pass before opening a PR.
+All tests must pass before opening a PR.
 
 ## Running the dashboard
 
@@ -32,7 +32,7 @@ streamlit run dashboard/app.py
 ## Code style
 
 - Type hints required on all function signatures
-- No methods over 20 lines — extract helpers
+- Keep functions short; extract helpers
 - Comments only where the WHY is non-obvious; never comment what the code does
 - No new dependencies without discussion in the issue first
 

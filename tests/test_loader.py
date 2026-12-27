@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import pytest
 from optimizer.loader import load_pairs_from_file, load_all_pairs
@@ -69,3 +70,138 @@ def test_run_optimizer_smoke(tmp_path):
 
     assert "Prompt Optimizer Report" in report
     assert len(report) > 100
+
+
+def _jsonl(path, *entries):
+    path.write_text("\n".join(json.dumps(e) for e in entries), encoding="utf-8")
+    return path
+
+
+def _user(content, **extra):
+    return {"type": "user", "message": {"content": content}, **extra}
+
+
+def _assistant(text):
+    return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def test_typed_string_content_is_loaded(tmp_path):
+    f = _jsonl(tmp_path / "s.jsonl", _user("please fix the failing loader test now"), _assistant("Done."))
+    assert load_pairs_from_file(f) == [
+        {"prompt": "please fix the failing loader test now", "response": "Done."}
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        _user("a peer session wrote this long message to you", isMeta=True),
+        _user("this is a summary of the earlier conversation so far", isCompactSummary=True),
+        _user("<task-notification> a background task has now finished", origin={"kind": "task-notification"}),
+        _user("<command-message>wrap is running with some arguments</command-message>"),
+        _user("<bash-stdout>secret output from a shell command run</bash-stdout>"),
+        _user("<local-command-caveat>do not respond to these messages please"),
+    ],
+)
+def test_text_the_user_did_not_type_is_skipped(tmp_path, entry):
+    f = _jsonl(tmp_path / "s.jsonl", entry, _assistant("Noted."))
+    assert load_pairs_from_file(f) == []
+
+
+def test_response_includes_all_text_until_the_next_prompt(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _assistant("I'll look."),
+        _user([{"type": "tool_result", "content": "x"}]),
+        _assistant("Fixed it."),
+        _user("<task-notification> a background task has now finished"),
+        _assistant("Unrelated follow up."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["I'll look.\nFixed it."]
+
+
+@pytest.mark.parametrize(
+    "inserted",
+    [
+        "<ide_selection>API_KEY=abc123 selected in the editor</ide_selection>",
+        "<ide_opened_file>the user opened /x/.env</ide_opened_file>",
+        '<terminal name="zsh">some terminal output</terminal>',
+    ],
+)
+def test_editor_context_blocks_are_not_part_of_the_prompt(tmp_path, inserted):
+    content = [{"type": "text", "text": inserted}, {"type": "text", "text": "please fix the failing loader test now"}]
+    f = _jsonl(tmp_path / "s.jsonl", _user(content), _assistant("Done."))
+    assert [p["prompt"] for p in load_pairs_from_file(f)] == ["please fix the failing loader test now"]
+
+
+def test_scripted_prompts_are_skipped(tmp_path):
+    entry = _user("summarize this repository for the nightly job", entrypoint="sdk-cli")
+    f = _jsonl(tmp_path / "s.jsonl", entry, _assistant("Summary."))
+    assert load_pairs_from_file(f) == []
+
+
+def _queued(prompt):
+    attachment = {"type": "queued_command", "commandMode": "prompt", "origin": {"kind": "human"}, "prompt": prompt}
+    return {"type": "attachment", "attachment": attachment}
+
+
+def test_message_typed_while_claude_works_is_its_own_turn(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _assistant("Working."),
+        _queued("no, you are editing the wrong file"),
+        _assistant("Switching."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["Working.", "Switching."]
+
+
+def test_queued_message_repeated_as_a_user_line_counts_once(tmp_path):
+    text = "please fix the failing loader test now"
+    f = _jsonl(tmp_path / "s.jsonl", _queued(text), _user(text), _assistant("Done."))
+    assert len(load_pairs_from_file(f)) == 1
+
+
+def test_compaction_does_not_cut_the_reply(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _assistant("Part one."),
+        _user("summary of the conversation so far", isCompactSummary=True),
+        _assistant("Part two."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["Part one.\nPart two."]
+
+
+def test_queued_message_before_any_reply_joins_the_prompt(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _queued("also update the readme"),
+        _queued("thanks"),
+        _assistant("Done."),
+    )
+    assert [p["prompt"] for p in load_pairs_from_file(f)] == [
+        "please fix the failing loader test now\nalso update the readme\nthanks"
+    ]
+
+
+def test_queued_message_repeating_an_earlier_one_is_kept(tmp_path):
+    again = "please run the whole test suite again"
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user(again),
+        _assistant("First."),
+        _user("now fix the parser bug you found"),
+        _assistant("Fixed."),
+        _queued(again),
+        _assistant("Second."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["First.", "Fixed.", "Second."]
+
+
+def test_accepted_prompt_suggestion_is_skipped(tmp_path):
+    entry = _user("run the tests and commit the result", promptSource="suggestion_accepted")
+    f = _jsonl(tmp_path / "s.jsonl", entry, _assistant("Done."))
+    assert load_pairs_from_file(f) == []

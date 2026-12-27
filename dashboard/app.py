@@ -1,5 +1,6 @@
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -18,8 +19,9 @@ from dashboard._state import (
     save_decision,
     load_thread_ratings,
     save_thread_rating,
+    state_errors,
 )
-from optimizer.audit import audit_pairs
+from optimizer.audit import ConfigurationError, audit_pairs, require_api_key
 from optimizer.insights import build_dataframe, correlation_summary
 from optimizer.loader import load_all_pairs, load_history_prompts
 from optimizer.threads import load_threads
@@ -32,6 +34,8 @@ from optimizer.templates import analyze_templates, discover_templates
 def run_pipeline(
     transcripts_dir: Path, limit: int, skip_audit: bool, use_history: bool
 ) -> None:
+    if not skip_audit:
+        require_api_key()
     pairs = load_all_pairs(transcripts_dir)[:limit]
     st.session_state.pairs = pairs
     threads = load_threads(transcripts_dir)
@@ -55,9 +59,37 @@ def run_pipeline(
 
 
 def run_template_analysis(templates_dir: Path, skip_audit: bool) -> None:
+    if not skip_audit:
+        require_api_key()
     paths = discover_templates(templates_dir)
     st.session_state.template_results = analyze_templates(paths, skip_audit=skip_audit)
     st.session_state.templates_ran = True
+
+
+def _run_guarded(label: str, task: Callable[..., None], *args: object) -> None:
+    st.session_state.running = True
+    try:
+        with st.spinner(label):
+            task(*args)
+    except ConfigurationError as e:
+        st.error(str(e))
+    finally:
+        st.session_state.running = False
+
+
+# Cached because the walk can cover thousands of files and the page reruns on every click.
+@st.cache_data(ttl=60, show_spinner=False)
+def _count_templates(templates_dir: str) -> int:
+    return len(discover_templates(Path(templates_dir)))
+
+
+def _render_template_count(templates_dir: str) -> None:
+    try:
+        count = _count_templates(templates_dir)
+    except OSError as e:
+        st.caption(f"Could not list files: {e}")
+        return
+    st.caption(f"{count} file(s) found. With the audit on, each one is sent to Anthropic.")
 
 
 def render_sidebar() -> None:
@@ -76,10 +108,7 @@ def render_sidebar() -> None:
             "Include history.jsonl in frequency corpus", value=True
         )
         if st.button("Run", disabled=st.session_state.running, type="primary"):
-            st.session_state.running = True
-            with st.spinner("Running pipeline..."):
-                run_pipeline(transcripts_dir, limit, skip_audit, use_history)
-            st.session_state.running = False
+            _run_guarded("Running pipeline...", run_pipeline, transcripts_dir, limit, skip_audit, use_history)
 
         st.divider()
         st.subheader("Template files")
@@ -92,11 +121,9 @@ def render_sidebar() -> None:
         skip_template_audit = st.checkbox(
             "Skip LLM audit (templates)", key="skip_template_audit"
         )
+        _render_template_count(str(templates_dir))
         if st.button("Analyze templates", disabled=st.session_state.running):
-            st.session_state.running = True
-            with st.spinner("Analyzing template files..."):
-                run_template_analysis(templates_dir, skip_template_audit)
-            st.session_state.running = False
+            _run_guarded("Analyzing template files...", run_template_analysis, templates_dir, skip_template_audit)
 
 
 def render_summary_tab() -> None:
@@ -106,10 +133,8 @@ def render_summary_tab() -> None:
     st.metric("Pairs loaded", len(st.session_state.pairs))
     failures = st.session_state.audit_failures
     if failures:
-        st.error(
-            f"LLM audit failed for {len(failures)} pair(s); findings are incomplete.\n\n"
-            + "\n".join(f"- {e}" for e in failures)
-        )
+        st.error(f"LLM audit failed for {len(failures)} pair(s); findings are incomplete.")
+        st.text("\n".join(f"- {e}" for e in failures))
     cats = Counter(f["category"] for f in st.session_state.audit_findings)
     for col, label in zip(
         st.columns(4),
@@ -118,7 +143,16 @@ def render_summary_tab() -> None:
         col.metric(label.replace("_", " ").title(), cats.get(label, 0))
     if st.session_state.report_md:
         with st.expander("Full report (Markdown)"):
-            st.markdown(st.session_state.report_md)
+            st.code(st.session_state.report_md, language="markdown")
+
+
+def _save(save: Callable[..., None], *args: object) -> None:
+    try:
+        save(*args)
+    except (ValueError, OSError) as e:
+        st.error(str(e))
+    else:
+        st.rerun()
 
 
 def _render_finding_card(f: dict, decisions: dict) -> None:
@@ -128,7 +162,7 @@ def _render_finding_card(f: dict, decisions: dict) -> None:
         with col1:
             st.markdown(f"`{f['category']}` · **{f['confidence']}**")
             st.code(f["excerpt"], language=None)
-            st.caption(f["suggestion"])
+            st.text(f["suggestion"])
         with col2:
             if key in decisions:
                 if decisions[key]["decision"] == "valid":
@@ -137,11 +171,9 @@ def _render_finding_card(f: dict, decisions: dict) -> None:
                     st.error("Disagree")
             else:
                 if st.button("Valid", key=f"v_{key}"):
-                    save_decision(f, "valid")
-                    st.rerun()
+                    _save(save_decision, f, "valid")
                 if st.button("Disagree", key=f"d_{key}"):
-                    save_decision(f, "disagree")
-                    st.rerun()
+                    _save(save_decision, f, "disagree")
 
 
 def render_rewrite_tab(decisions: dict) -> None:
@@ -189,7 +221,6 @@ def render_zones_tab() -> None:
         {
             "Zone": z,
             "Avg Engagement": score,
-            "Note": "low — consider removing" if score < 0.20 else "",
         }
         for z, score in sorted(st.session_state.zone_stats.items(), key=lambda x: x[1])
     ]
@@ -219,7 +250,7 @@ def render_confirmed_tab(decisions: dict) -> None:
     if disagree:
         with st.expander(f"Disagreed ({len(disagree)})", expanded=False):
             for f in disagree:
-                st.markdown(f"`{f['category']}` — {f['excerpt']}")
+                st.text(f"{f['category']}: {f['excerpt']}")
 
 
 def render_rate_threads_tab() -> None:
@@ -239,32 +270,31 @@ def render_rate_threads_tab() -> None:
             with col1:
                 correction_badge = " correction detected" if t.has_correction else ""
                 st.markdown(f"**{t.turn_count} turn(s)**{correction_badge}")
-                st.caption(t.opening_prompt[:200])
+                st.text(t.opening_prompt[:200])
             with col2:
                 if existing and not st.session_state.get(f"editing_{t.session_id}"):
                     color = "success" if existing["rating"] == "good" else "error"
                     getattr(st, color)(existing["rating"].title())
                     if existing.get("note"):
-                        st.caption(existing["note"])
+                        st.text(existing["note"])
                     if st.button("Edit", key=f"edit_{t.session_id}"):
                         st.session_state[f"editing_{t.session_id}"] = True
                         st.rerun()
                 else:
                     note = st.text_input(
                         "Note (optional)",
+                        value=(existing or {}).get("note", ""),
                         key=f"note_{t.session_id}",
                         label_visibility="collapsed",
                         placeholder="Note (optional)",
                     )
                     c1, c2 = st.columns(2)
                     if c1.button("Good", key=f"good_{t.session_id}", type="primary"):
-                        save_thread_rating(t.session_id, "good", note)
                         st.session_state.pop(f"editing_{t.session_id}", None)
-                        st.rerun()
+                        _save(save_thread_rating, t.session_id, "good", note)
                     if c2.button("Bad", key=f"bad_{t.session_id}"):
-                        save_thread_rating(t.session_id, "bad", note)
                         st.session_state.pop(f"editing_{t.session_id}", None)
-                        st.rerun()
+                        _save(save_thread_rating, t.session_id, "bad", note)
 
 
 def render_insights_tab() -> None:
@@ -280,6 +310,9 @@ def render_insights_tab() -> None:
 
     df = build_dataframe(threads, ratings, {})
     summary = correlation_summary(df)
+    if not summary:
+        st.info("None of your rated threads are in the transcripts loaded now.")
+        return
 
     st.metric("Sessions rated", summary["total_rated"])
 
@@ -287,11 +320,10 @@ def render_insights_tab() -> None:
     if avg:
         cols = st.columns(len(avg))
         for col, (label, data) in zip(cols, avg.items()):
-            lo, hi = data["ci"]
             col.metric(
                 f"Avg turns — {label}",
                 f"{data['mean']:.1f}",
-                help=f"95% CI: [{lo:.2f}, {hi:.2f}] — n={data['n']}",
+                help=f"n={data['n']}",
             )
 
     corr_rate = summary.get("correction_rate", 0)
@@ -301,19 +333,6 @@ def render_insights_tab() -> None:
         f"{corr_rate:.0%}",
         help=f"95% CI: [{lo:.0%}, {hi:.0%}]",
     )
-
-    modes = summary.get("failure_modes", {})
-    if modes:
-        st.subheader("Failure mode rates by rating")
-        import pandas as pd
-
-        rows = []
-        for rating, dims in modes.items():
-            for dim, rate in dims.items():
-                rows.append(
-                    {"Rating": rating, "Dimension": dim.replace("_", " "), "Rate": rate}
-                )
-        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 _KIND_LABELS = {
@@ -336,10 +355,8 @@ def render_templates_tab() -> None:
     st.metric("Template files analyzed", len(results))
     failed = [r for r in results if r.audit_error]
     if failed:
-        st.error(
-            f"LLM audit failed for {len(failed)} file(s); findings are incomplete.\n\n"
-            + "\n".join(f"- {r.path.name}: {r.audit_error}" for r in failed)
-        )
+        st.error(f"LLM audit failed for {len(failed)} file(s); findings are incomplete.")
+        st.text("\n".join(f"- {r.path.name}: {r.audit_error}" for r in failed))
     grouped: dict[str, list] = {}
     for r in results:
         grouped.setdefault(r.kind, []).append(r)
@@ -369,7 +386,7 @@ def render_templates_tab() -> None:
                             f"`{f['category']}` · **{f.get('confidence', '?')}**"
                         )
                         st.code(f.get("excerpt", ""), language=None)
-                        st.caption(f.get("suggestion", ""))
+                        st.text(f.get("suggestion", ""))
                 elif r.audit_error:
                     st.caption("Audit failed for this file.")
                 else:
@@ -379,6 +396,8 @@ def render_templates_tab() -> None:
 def main() -> None:
     st.set_page_config(page_title="Prompt Optimizer", layout="wide")
     init_state()
+    for error in state_errors():
+        st.warning(error)
     decisions = load_decisions()
     render_sidebar()
     tab_s, tab_rt, tab_r, tab_f, tab_z, tab_i, tab_c, tab_t = st.tabs(

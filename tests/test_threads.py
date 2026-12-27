@@ -118,3 +118,22 @@ def test_load_threads_sets_has_correction(tmp_path):
     session.write_text("\n".join(lines))
     threads = load_threads(tmp_path)
     assert threads[0].has_correction is True
+
+
+def _session(path, *prompts):
+    lines = []
+    for prompt in prompts:
+        lines.append(json.dumps({"type": "user", "message": {"content": prompt}}))
+        lines.append(json.dumps({"type": "assistant", "message": {"content": [{"type": "text", "text": "ok"}]}}))
+    path.write_text("\n".join(lines))
+
+
+def test_short_follow_up_counts_as_a_turn_and_a_correction(tmp_path):
+    _session(tmp_path / "s.jsonl", "fix the bug in src/app.py please", "no, that's wrong")
+    thread = load_threads(tmp_path)[0]
+    assert (thread.turn_count, thread.has_correction) == (2, True)
+
+
+def test_the_word_no_inside_a_sentence_is_not_a_correction():
+    turns = [{"prompt": "a"}, {"prompt": "there are no tests here, please add some"}]
+    assert detect_correction(turns) is False

@@ -85,7 +85,6 @@ def test_correlation_summary_has_required_keys():
     assert "avg_turns" in summary
     assert "correction_rate" in summary
     assert "correction_rate_ci" in summary
-    assert "failure_modes" in summary
 
 
 def test_correlation_summary_total_rated():

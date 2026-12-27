@@ -5,6 +5,7 @@ from pathlib import Path
 
 import anthropic
 
+from optimizer.audit import known_confidence
 from optimizer.structure import zone_composition
 
 TEMPLATE_CATEGORIES = ("redundant", "contradiction", "over_specified", "filler_phrase")
@@ -13,6 +14,9 @@ _TEXT_SUFFIXES = (".md", ".txt")
 
 # Text files that live beside prompts but are not prompts themselves.
 _SKIP_STEMS = {"license", "licence", "notice", "changelog"}
+
+# Inside a .claude folder everything else is data: transcripts, tool output, pasted text, memory.
+_CLAUDE_PROMPT_DIRS = {"rules", "skills", "agents", "commands"}
 
 _RUBRIC = """You analyze a structured prompt file — a system prompt, agent instruction, skill definition, or CLAUDE.md — to find text that weakens it.
 
@@ -55,6 +59,14 @@ def classify_kind(path: Path) -> str:
     return "other"
 
 
+def _is_prompt_file(path: Path) -> bool:
+    parts = Path(os.path.abspath(path)).parts
+    if ".claude" not in parts:
+        return True
+    below = parts[parts.index(".claude") + 1 :]
+    return below == ("CLAUDE.md",) or below[0] in _CLAUDE_PROMPT_DIRS
+
+
 def discover_templates(base_dir: Path) -> list[Path]:
     """Find template files (.md / .txt) under a directory, or the file itself."""
     base_dir = Path(base_dir)
@@ -68,6 +80,7 @@ def discover_templates(base_dir: Path) -> list[Path]:
         if p.is_file()
         and p.suffix.lower() in _TEXT_SUFFIXES
         and p.stem.lower() not in _SKIP_STEMS
+        and _is_prompt_file(p)
     ]
     return sorted(paths)
 
@@ -125,6 +138,7 @@ def analyze_templates(
                 audit_error = f"{type(e).__name__}: {e}"
         for f in findings:
             f["source_file"] = str(path)
+            f["confidence"] = known_confidence(f.get("confidence"))
         results.append(
             TemplateResult(
                 path=path,

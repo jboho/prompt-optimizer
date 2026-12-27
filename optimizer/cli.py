@@ -39,11 +39,18 @@ def main(
     ),
 ) -> None:
     from .loader import load_all_pairs
-    from .audit import audit_pairs
+    from .audit import ConfigurationError, audit_pairs, require_api_key
     from .stats import compute_frequencies, extract_filler_patterns
     from .structure import analyze_structure
     from .report import generate_report
     from .templates import analyze_templates, discover_templates
+
+    if not skip_audit:
+        try:
+            require_api_key()
+        except ConfigurationError as e:
+            console.print(f"[red]{e}[/red]")
+            raise typer.Exit(code=2)
 
     console.print(f"Loading transcripts from [bold]{transcripts_dir}[/bold]...")
     pairs = load_all_pairs(transcripts_dir)[:limit]
@@ -55,7 +62,7 @@ def main(
         audit_findings, audit_failures = audit_pairs(pairs)
         console.print(f"  {len(audit_findings)} finding(s)")
         for e in audit_failures:
-            console.print(f"  [red]{e}[/red]")
+            console.print(f"  {e}", style="red", markup=False)
 
     console.print("Pass 2: Statistical frequency...")
     filler_patterns = extract_filler_patterns(audit_findings)

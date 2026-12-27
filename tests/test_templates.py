@@ -2,7 +2,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import anthropic
-import httpx
 
 from optimizer.templates import (
     TEMPLATE_CATEGORIES,
@@ -104,12 +103,11 @@ def test_analyze_templates_handles_malformed_json(tmp_path):
 def test_analyze_templates_records_api_error(tmp_path):
     _write(tmp_path / "a.txt", "Some structured prompt content here.")
     _write(tmp_path / "b.txt", "Please write clean code and be thorough always.")
-    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     good = MagicMock()
     good.content = [MagicMock(text=MOCK_RESPONSE_JSON)]
     with patch("optimizer.templates.anthropic.Anthropic") as MockClient:
         MockClient.return_value.messages.create.side_effect = [
-            anthropic.APIConnectionError(request=request),
+            anthropic.APIConnectionError(request=MagicMock()),
             good,
         ]
         results = analyze_templates(discover_templates(tmp_path))
@@ -133,3 +131,15 @@ def test_analyze_templates_skips_empty_files(tmp_path):
     _write(tmp_path / "empty.md", "   \n  ")
     results = analyze_templates(discover_templates(tmp_path), skip_audit=True)
     assert results == []
+
+
+def test_discover_templates_in_claude_home_takes_only_prompt_files(tmp_path):
+    home = tmp_path / ".claude"
+    wanted = ["CLAUDE.md", "rules/a.md", "skills/s/SKILL.md", "agents/a.md", "commands/c.md"]
+    private = ["projects/p/memory/m.md", "projects/p/tool-results/t.txt", "paste-cache/x.txt", "jobs/j.md", "plugins/p/skills/SKILL.md", "jobs/x/tmp/CLAUDE.md"]
+    for rel in wanted + private:
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        _write(home / rel, "body")
+    for base in (home, tmp_path):
+        found = {p.relative_to(home).as_posix() for p in discover_templates(base)}
+        assert found == set(wanted)
