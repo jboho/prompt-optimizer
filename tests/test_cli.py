@@ -52,3 +52,14 @@ def test_template_audit_failure_exits_nonzero(tmp_path):
 
     assert result.exit_code == 1
     assert "APIConnectionError: down" in (tmp_path / "r.md").read_text(encoding="utf-8")
+
+
+def test_audit_without_an_api_key_fails_with_a_message(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    (tmp_path / "transcripts").mkdir()
+
+    result = _invoke(tmp_path)
+
+    assert result.exit_code == 2, result.output
+    assert "ANTHROPIC_API_KEY" in result.output

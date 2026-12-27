@@ -9,68 +9,76 @@ _INJECTED_PREFIXES = (
     "[Request interrupted",
     "<system-reminder>",
     "# ",  # markdown header — skill files injected into user turn
+    "<command-",
+    "<local-command-",
+    "<bash-",
+    "<task-notification",
+    "Caveat:",
 )
 
 _IMAGE_RE = re.compile(r"\[Image[^\]]*\]", re.IGNORECASE)
 
 
-def _extract_text(content: list) -> str | None:
+def _text_of(content: str | list) -> str:
+    if isinstance(content, str):
+        return content.strip()
     if not isinstance(content, list):
-        return None
+        return ""
     blocks = [b for b in content if isinstance(b, dict)]
-    if any(b.get("type") == "tool_result" for b in blocks):
+    return " ".join(b["text"] for b in blocks if b.get("type") == "text" and b.get("text")).strip()
+
+
+def _is_tool_result(content: str | list) -> bool:
+    return isinstance(content, list) and any(
+        isinstance(b, dict) and b.get("type") == "tool_result" for b in content
+    )
+
+
+def _typed_prompt(obj: dict, text: str) -> str | None:
+    """The text, if a person typed it; None for anything Claude Code or a tool inserted."""
+    origin = (obj.get("origin") or {}).get("kind")
+    if obj.get("isMeta") or obj.get("isCompactSummary") or origin not in (None, "human"):
         return None
-    parts = [b["text"] for b in blocks if b.get("type") == "text" and b.get("text")]
-    if not parts:
+    if text.startswith(_INJECTED_PREFIXES):
         return None
-    text = " ".join(parts).strip()
-    if any(text.startswith(p) for p in _INJECTED_PREFIXES):
-        return None
-    # strip image reference tokens, keep surrounding text
-    text = _IMAGE_RE.sub("", text).strip()
-    return text or None
+    return _IMAGE_RE.sub("", text).strip() or None
 
 
-def _process_message(obj: dict, pending: list) -> dict | None:
-    if obj.get("isSidechain"):
-        return None
-    content = obj.get("message", {}).get("content", [])
-    msg_type = obj.get("type")
-
-    if msg_type == "user":
-        text = _extract_text(content)
-        if text and len(text.split()) >= MIN_WORD_COUNT:
-            pending.clear()
-            pending.append(text)
-        return None
-
-    if msg_type == "assistant" and pending:
-        text = _extract_text(content)
-        if text:
-            prompt = pending.pop()
-            return {"prompt": prompt, "response": text}
-    return None
-
-
-def load_pairs_from_file(path: Path) -> list[dict]:
-    pairs = []
-    pending: list[str] = []
+def _read_entries(path: Path) -> list[dict]:
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
         return []
+    entries = []
     for line in lines:
-        line = line.strip()
-        if not line:
-            continue
         try:
-            obj = json.loads(line)
+            entries.append(json.loads(line))
         except json.JSONDecodeError:
             continue
-        result = _process_message(obj, pending)
-        if result:
-            pairs.append(result)
-    return pairs
+    return [e for e in entries if isinstance(e, dict) and not e.get("isSidechain")]
+
+
+def _ends_turn(obj: dict, text: str) -> bool:
+    """Whether this user line starts something new, so later replies belong elsewhere."""
+    if obj.get("origin"):
+        return True
+    return bool(text) and not obj.get("isMeta") and not text.startswith(("<system-reminder>", "Base directory"))
+
+
+def load_pairs_from_file(path: Path, min_words: int = MIN_WORD_COUNT) -> list[dict]:
+    turns: list[tuple[str, list[str]]] = []
+    open_turn = False
+    for obj in _read_entries(path):
+        content = obj.get("message", {}).get("content", [])
+        text = _text_of(content)
+        if obj.get("type") == "user" and not _is_tool_result(content) and _ends_turn(obj, text):
+            prompt = _typed_prompt(obj, text)
+            open_turn = bool(prompt) and len(prompt.split()) >= min_words
+            if open_turn:
+                turns.append((prompt, []))
+        elif obj.get("type") == "assistant" and open_turn and text:
+            turns[-1][1].append(text)
+    return [{"prompt": p, "response": "\n".join(r)} for p, r in turns if r]
 
 
 def load_all_pairs(transcripts_dir: Path) -> list[dict]:

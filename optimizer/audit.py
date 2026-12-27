@@ -25,6 +25,24 @@ Return ONLY a JSON object with key "findings" (array). Each element:
 If no issues found, return {"findings": []}."""
 
 
+class ConfigurationError(Exception):
+    pass
+
+
+def require_api_key() -> None:
+    if not (os.environ.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_AUTH_TOKEN")):
+        raise ConfigurationError("ANTHROPIC_API_KEY is not set. Add it to .env, or skip the LLM audit.")
+
+
+def _usable(finding: object) -> bool:
+    return (
+        isinstance(finding, dict)
+        and finding.get("category") in CATEGORIES
+        and isinstance(finding.get("excerpt"), str)
+        and isinstance(finding.get("suggestion"), str)
+    )
+
+
 class AuditFailure(Exception):
     def __init__(self, prompt: str, cause: Exception) -> None:
         self.prompt = prompt
@@ -46,9 +64,9 @@ def _audit_pair(client: anthropic.Anthropic, pair: dict, model: str) -> list[dic
             raw = raw.split("\n", 1)[-1].rsplit("```", 1)[0]
         result = json.loads(raw)
         return [
-            {**f, "source_prompt": prompt_text}
+            {"confidence": "low", **f, "source_prompt": prompt_text}
             for f in result.get("findings", [])
-            if f.get("category") in CATEGORIES
+            if _usable(f)
         ]
     except (json.JSONDecodeError, KeyError, IndexError, AttributeError, anthropic.APIError) as e:
         raise AuditFailure(prompt_text, e) from e

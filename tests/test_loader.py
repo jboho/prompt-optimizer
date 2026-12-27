@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import pytest
 from optimizer.loader import load_pairs_from_file, load_all_pairs
@@ -69,3 +70,52 @@ def test_run_optimizer_smoke(tmp_path):
 
     assert "Prompt Optimizer Report" in report
     assert len(report) > 100
+
+
+def _jsonl(path, *entries):
+    path.write_text("\n".join(json.dumps(e) for e in entries), encoding="utf-8")
+    return path
+
+
+def _user(content, **extra):
+    return {"type": "user", "message": {"content": content}, **extra}
+
+
+def _assistant(text):
+    return {"type": "assistant", "message": {"content": [{"type": "text", "text": text}]}}
+
+
+def test_typed_string_content_is_loaded(tmp_path):
+    f = _jsonl(tmp_path / "s.jsonl", _user("please fix the failing loader test now"), _assistant("Done."))
+    assert load_pairs_from_file(f) == [
+        {"prompt": "please fix the failing loader test now", "response": "Done."}
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        _user("a peer session wrote this long message to you", isMeta=True),
+        _user("this is a summary of the earlier conversation so far", isCompactSummary=True),
+        _user("<task-notification> a background task has now finished", origin={"kind": "task-notification"}),
+        _user("<command-message>wrap is running with some arguments</command-message>"),
+        _user("<bash-stdout>secret output from a shell command run</bash-stdout>"),
+        _user("<local-command-caveat>do not respond to these messages please"),
+    ],
+)
+def test_text_the_user_did_not_type_is_skipped(tmp_path, entry):
+    f = _jsonl(tmp_path / "s.jsonl", entry, _assistant("Noted."))
+    assert load_pairs_from_file(f) == []
+
+
+def test_response_includes_all_text_until_the_next_prompt(tmp_path):
+    f = _jsonl(
+        tmp_path / "s.jsonl",
+        _user("please fix the failing loader test now"),
+        _assistant("I'll look."),
+        _user([{"type": "tool_result", "content": "x"}]),
+        _assistant("Fixed it."),
+        _user("<task-notification> a background task has now finished"),
+        _assistant("Unrelated follow up."),
+    )
+    assert [p["response"] for p in load_pairs_from_file(f)] == ["I'll look.\nFixed it."]

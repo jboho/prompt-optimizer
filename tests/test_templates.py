@@ -131,3 +131,15 @@ def test_analyze_templates_skips_empty_files(tmp_path):
     _write(tmp_path / "empty.md", "   \n  ")
     results = analyze_templates(discover_templates(tmp_path), skip_audit=True)
     assert results == []
+
+
+def test_discover_templates_in_claude_home_takes_only_prompt_files(tmp_path):
+    home = tmp_path / ".claude"
+    wanted = ["CLAUDE.md", "rules/a.md", "skills/s/SKILL.md", "agents/a.md", "commands/c.md"]
+    private = ["projects/p/memory/m.md", "projects/p/tool-results/t.txt", "paste-cache/x.txt", "jobs/j.md", "plugins/p/skills/SKILL.md"]
+    for rel in wanted + private:
+        (home / rel).parent.mkdir(parents=True, exist_ok=True)
+        _write(home / rel, "body")
+    for base in (home, tmp_path):
+        found = {p.relative_to(home).as_posix() for p in discover_templates(base)}
+        assert found == set(wanted)

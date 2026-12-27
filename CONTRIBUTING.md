@@ -32,7 +32,7 @@ streamlit run dashboard/app.py
 ## Code style
 
 - Type hints required on all function signatures
-- No methods over 20 lines — extract helpers
+- Keep functions short; extract helpers
 - Comments only where the WHY is non-obvious; never comment what the code does
 - No new dependencies without discussion in the issue first
 

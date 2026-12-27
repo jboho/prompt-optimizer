@@ -1,5 +1,7 @@
 import json
 from pathlib import Path
+import pytest
+from dashboard import _state
 from dashboard._state import decision_key, load_decisions, save_decision
 
 FINDING = {
@@ -108,3 +110,18 @@ def test_load_thread_ratings_reads_saved(tmp_path):
     save_thread_rating("abc123", "good", "note", f)
     ratings = load_thread_ratings(f)
     assert "abc123" in ratings
+
+
+def test_damaged_state_file_is_not_overwritten(tmp_path):
+    f = tmp_path / "decisions.json"
+    f.write_text("{broken", encoding="utf-8")
+    with pytest.raises(ValueError):
+        save_decision(FINDING, "valid", f)
+    with pytest.raises(ValueError):
+        save_thread_rating("abc", "good", "", f)
+    assert f.read_text(encoding="utf-8") == "{broken"
+
+
+def test_state_files_do_not_depend_on_the_current_folder():
+    assert _state.DECISIONS_FILE.is_absolute()
+    assert _state.THREAD_RATINGS_FILE.is_absolute()

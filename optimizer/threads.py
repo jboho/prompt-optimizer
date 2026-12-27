@@ -4,8 +4,10 @@ from pathlib import Path
 
 from .loader import load_pairs_from_file
 
+# "no" and friends count only when they open the message; mid-sentence they are ordinary words.
 _CORRECTION_RE = re.compile(
-    r"\b(no[,.]?|nope|wrong|incorrect|that'?s not|actually|wait|hold on)\b",
+    r"^\W*(no(?!\s+(problem|worries))|nope|wrong|incorrect|actually|wait|hold on)\b"
+    r"|\bthat(?:'?s| is) (not|wrong|incorrect)\b",
     re.IGNORECASE,
 )
 
@@ -58,7 +60,7 @@ def extract_features(thread: Thread) -> PromptFeatures:
 def load_threads(transcripts_dir: Path) -> list[Thread]:
     threads = []
     for jsonl_file in sorted(transcripts_dir.rglob("*.jsonl")):
-        pairs = load_pairs_from_file(jsonl_file)
+        pairs = load_pairs_from_file(jsonl_file, min_words=1)
         if not pairs:
             continue
         threads.append(Thread(

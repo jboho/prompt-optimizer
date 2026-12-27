@@ -35,10 +35,13 @@ def build_dataframe(
 
 
 def confidence_interval(rate: float, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval, which keeps a real width when the rate is 0 or 1."""
     if n == 0:
         return (0.0, 0.0)
-    se = math.sqrt(rate * (1 - rate) / n)
-    return (max(0.0, rate - z * se), min(1.0, rate + z * se))
+    scale = 1 + z * z / n
+    centre = (rate + z * z / (2 * n)) / scale
+    half = z * math.sqrt(rate * (1 - rate) / n + z * z / (4 * n * n)) / scale
+    return (max(0.0, centre - half), min(1.0, centre + half))
 
 
 def _avg_turns_by_rating(df: pd.DataFrame) -> dict:
@@ -53,19 +56,6 @@ def _avg_turns_by_rating(df: pd.DataFrame) -> dict:
     return result
 
 
-def _failure_mode_rates(df: pd.DataFrame) -> dict:
-    result = {}
-    for rating in ("good", "bad"):
-        subset = df[df["rating"] == rating]
-        if subset.empty:
-            continue
-        result[rating] = {
-            dim: round(float(subset[dim].mean()), 3)
-            for dim in ("vague_ask", "missing_context", "wall_of_text")
-        }
-    return result
-
-
 def correlation_summary(df: pd.DataFrame) -> dict:
     if df.empty:
         return {}
@@ -76,5 +66,4 @@ def correlation_summary(df: pd.DataFrame) -> dict:
         "avg_turns": _avg_turns_by_rating(df),
         "correction_rate": round(correction_rate, 3),
         "correction_rate_ci": confidence_interval(correction_rate, n),
-        "failure_modes": _failure_mode_rates(df),
     }

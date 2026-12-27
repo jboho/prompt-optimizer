@@ -30,9 +30,7 @@ Replace the Zones tab for Claude Code sessions with a classifier built around pa
 
 The constraint density signal cross-referenced against `ignored_instruction` findings gives a direct signal: if you write many constraints and they're consistently flagged as ignored, stop writing them.
 
-**`history.jsonl` frequency corpus** — Done: `load_history_prompts` feeds it into the frequency pass (dashboard toggle)
-
-`~/.claude/history.jsonl` contains ~1000 raw prompt entries without paired responses. Add a loader that reads this file and feeds it into the frequency pass only — expanding the corpus for filler phrase detection without requiring a full transcript pair.
+**`history.jsonl` frequency corpus** — Done: `load_history_prompts` feeds it into the frequency pass (dashboard toggle).
 
 ---
 
@@ -73,6 +71,5 @@ Shipped in `optimizer/templates.py` plus a **Templates** tab in the dashboard:
 ## Design constraints
 
 - Human eval stays central — no auto-applying changes to prompts
-- Zones tab stays as-is for template prompts; not retrofitted for Claude Code sessions
-- No authentication, no multi-user, no cloud dependency
+- No authentication, no multi-user, no hosted service (the optional LLM audit calls the Anthropic API)
 - Haiku as default model; user controls via `ANTHROPIC_MODEL` env var
