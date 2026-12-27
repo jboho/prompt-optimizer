@@ -43,15 +43,13 @@ def confidence_interval(rate: float, n: int, z: float = 1.96) -> tuple[float, fl
 
 def _avg_turns_by_rating(df: pd.DataFrame) -> dict:
     result = {}
-    max_turns = df["turn_count"].max() or 1
     for rating in ("good", "bad"):
         subset = df[df["rating"] == rating]
         n = len(subset)
         if n == 0:
             continue
         mean = float(subset["turn_count"].mean())
-        ci = confidence_interval(mean / max_turns, n)
-        result[rating] = {"mean": round(mean, 2), "n": n, "ci": ci}
+        result[rating] = {"mean": round(mean, 2), "n": n}
     return result
 
 

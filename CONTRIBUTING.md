@@ -21,7 +21,7 @@ ANTHROPIC_MODEL=claude-haiku-4-5-20251001
 python -m pytest tests/ -v
 ```
 
-All 43 tests must pass before opening a PR.
+All tests must pass before opening a PR.
 
 ## Running the dashboard
 

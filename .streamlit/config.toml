@@ -1,0 +1,3 @@
+# The dashboard shows your transcripts and has no login, so accept connections from this machine only.
+[server]
+address = "localhost"

@@ -9,4 +9,5 @@ build/
 *.egg-info/
 .pytest_cache/
 eval_decisions.json
+thread_ratings.json
 report.md

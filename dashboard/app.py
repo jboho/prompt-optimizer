@@ -287,11 +287,10 @@ def render_insights_tab() -> None:
     if avg:
         cols = st.columns(len(avg))
         for col, (label, data) in zip(cols, avg.items()):
-            lo, hi = data["ci"]
             col.metric(
                 f"Avg turns — {label}",
                 f"{data['mean']:.1f}",
-                help=f"95% CI: [{lo:.2f}, {hi:.2f}] — n={data['n']}",
+                help=f"n={data['n']}",
             )
 
     corr_rate = summary.get("correction_rate", 0)
@@ -301,19 +300,6 @@ def render_insights_tab() -> None:
         f"{corr_rate:.0%}",
         help=f"95% CI: [{lo:.0%}, {hi:.0%}]",
     )
-
-    modes = summary.get("failure_modes", {})
-    if modes:
-        st.subheader("Failure mode rates by rating")
-        import pandas as pd
-
-        rows = []
-        for rating, dims in modes.items():
-            for dim, rate in dims.items():
-                rows.append(
-                    {"Rating": rating, "Dimension": dim.replace("_", " "), "Rate": rate}
-                )
-        st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
 
 _KIND_LABELS = {

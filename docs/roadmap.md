@@ -1,6 +1,6 @@
 # Roadmap
 
-## v0.1 — Current
+## v0.1 — Done
 
 Three-pass pipeline against Claude Code JSONL transcripts:
 

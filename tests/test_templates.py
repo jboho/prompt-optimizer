@@ -2,7 +2,6 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import anthropic
-import httpx
 
 from optimizer.templates import (
     TEMPLATE_CATEGORIES,
@@ -104,12 +103,11 @@ def test_analyze_templates_handles_malformed_json(tmp_path):
 def test_analyze_templates_records_api_error(tmp_path):
     _write(tmp_path / "a.txt", "Some structured prompt content here.")
     _write(tmp_path / "b.txt", "Please write clean code and be thorough always.")
-    request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
     good = MagicMock()
     good.content = [MagicMock(text=MOCK_RESPONSE_JSON)]
     with patch("optimizer.templates.anthropic.Anthropic") as MockClient:
         MockClient.return_value.messages.create.side_effect = [
-            anthropic.APIConnectionError(request=request),
+            anthropic.APIConnectionError(request=MagicMock()),
             good,
         ]
         results = analyze_templates(discover_templates(tmp_path))
